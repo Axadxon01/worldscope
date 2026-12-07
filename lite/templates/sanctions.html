@@ -1,140 +1,162 @@
 {% extends "base.html" %}
-{% block title %}{% if iso %}{{ name(iso) }} · {% endif %}Sanksiyalar · WorldScope Lite{% endblock %}
-{% macro progs(list_) %}{% for p in list_ %}<span class="chip">{{ PROGRAMS.get(p, p) }}</span>{% endfor %}{% endmacro %}
+{% block title %}{% if iso %}{{ name(iso) }} · {% endif %}{{ _("Sanksiyalar") }} · WorldScope{% endblock %}
+{% macro progs(list_) %}{% for p in list_ %}<span class="chip">{{ _(PROGRAMS.get(p, p)) }}</span>{% endfor %}{% endmacro %}
 {% macro flags(isos) %}{% for c in isos %}<a href="/sanctions?c={{ c }}" class="chip c">{{ name(c) }}</a>{% endfor %}{% endmacro %}
 {% macro entry(r, show_score=False) %}
   <tr>
-    <td><b>{{ r.name }}</b>{% if r.aliases %}<div class="muted small">boshqa nomlari: {{ r.aliases[:4]|join('; ') }}{% if r.aliases|length > 4 %} … (+{{ r.aliases|length - 4 }}){% endif %}</div>{% endif %}</td>
-    <td class="small">{{ KINDS.get(r.kind, r.kind) }}</td>
+    <td><b>{{ r.name }}</b>{% if r.aliases %}<div class="muted small">{{ _("boshqa nomlari:") }} {{ r.aliases[:4]|join('; ') }}{% if r.aliases|length > 4 %} … (+{{ r.aliases|length - 4 }}){% endif %}</div>{% endif %}</td>
+    <td class="small">{{ _(KINDS.get(r.kind, r.kind)) }}</td>
     <td class="small"><span class="k">{{ r.list }}</span>{{ progs(r.programs) }}</td>
     <td class="small">{{ flags(r.countries) }}</td>
     <td class="small">{{ r.listed or '—' }}</td>
-    {% if show_score %}<td class="small"><span class="stamp {{ 'full' if r.score >= 0.95 else 'strong' if r.score >= 0.8 else 'part' }}">{{ match(r.score) }}</span> <span class="muted">({{ (r.score * 100)|round|int }}%)</span></td>{% endif %}
+    {% if show_score %}<td class="small"><span class="stamp {{ 'full' if r.score >= 0.95 else 'strong' if r.score >= 0.8 else 'part' }}">{{ _(match(r.score)) }}</span> <span class="muted">({{ (r.score * 100)|round|int }}%)</span></td>{% endif %}
   </tr>
+{% endmacro %}
+{% macro thead(score=False) %}<thead><tr><th>{{ _("Nomi") }}</th><th>{{ _("Turi") }}</th><th>{{ _("Ro'yxat va dastur") }}</th><th>{{ _("Davlat") }}</th><th>{{ _("Kiritilgan") }}</th>{% if score %}<th>{{ _("Moslik") }}</th>{% endif %}</tr></thead>{% endmacro %}
+
+{% macro trend_block(t, who) %}
+  {% if t and (t.years or t.counts) %}
+  <h3>📈 {{ _("Sanksiyalar ko'paymoqdami yoki kamaymoqdami?") }}{% if who %} <span class="muted small">{{ who }}</span>{% endif %}</h3>
+  {% if t.pace %}{% set a, b = t.pace %}
+  <p class="trendline {{ 'up' if a > b else 'down' if a < b else '' }}">
+    {% if a > b %}▲ {{ _("Ko'paymoqda:") }}{% elif a < b %}▼ {{ _("Sekinlashmoqda:") }}{% else %}= {{ _("O'zgarmagan:") }}{% endif %}
+    {{ _("oxirgi 3 yilda") }} <b>{{ a }}</b> {{ _("ta yangi yozuv, undan oldingi 3 yilda") }} <b>{{ b }}</b>.</p>
+  {% endif %}
+  <div class="grid2 charts2">
+    {% if t.years %}<div class="chartbox"><b class="small">{{ _("Har yili qancha yangi yozuv kiritildi") }}</b>{{ t.years_svg }}
+      <p class="muted small">{{ _("BMT, YeI va Buyuk Britaniya kiritilgan sanani beradi; OFAC bermaydi, shuning uchun bu chiziqda OFAC yo'q. Joriy yil hali tugamagan.") }}</p></div>{% endif %}
+    <div class="chartbox"><b class="small">{{ _("Amaldagi yozuvlar: qo'shilgan va chiqarilganlardan keyin") }}</b>
+      {% if t.counts_svg %}{{ t.counts_svg }}
+      {% elif t.counts %}<p class="bigcount"><b>{{ "{:,}".format(t.counts[-1][1]).replace(",", " ") }}</b> <span class="muted small">{{ t.counts[-1][0] }}</span></p>
+        <p class="muted small">{{ _("Kuzatuv boshlandi. Chiziq keyingi haftalik yangilanishdan so'ng chiziladi: ro'yxatdan chiqarilganlar ham shu yerda ko'rinadi.") }}</p>
+      {% else %}<p class="muted small">{{ _("Haftalik hisob ro'yxatlar navbatdagi yangilanishida boshlanadi.") }}</p>{% endif %}
+      {% if t.since %}<p class="muted small">{{ _("Kuzatuv boshlangan sana:") }} {{ t.since }}</p>{% endif %}
+    </div>
+  </div>
+  {% if t.changes %}
+  <details class="small"><summary>{{ _("Har yangilanishda qo'shilgan va chiqarilganlar") }} ({{ t.changes|length }})</summary>
+    <table class="facts small-t"><thead><tr><th>{{ _("Sana") }}</th><th>{{ _("Qo'shildi") }}</th><th>{{ _("Chiqarildi") }}</th><th>{{ _("Farq") }}</th></tr></thead>
+      <tbody>{% for c in t.changes %}<tr><td>{{ c.day }}</td><td class="pos">+{{ c.added }}</td><td class="neg">−{{ c.removed }}</td><td><b>{{ '%+d'|format(c.added - c.removed) }}</b></td></tr>{% endfor %}</tbody></table>
+  </details>
+  {% endif %}
+  {% endif %}
 {% endmacro %}
 
 {% block body %}
-<header class="countryhead"><h1>📁 Sanksiyalar ro'yxati</h1></header>
-<p class="lede">Bu kompaniya yoki odam xalqaro qora ro'yxatdami? AQSH, BMT, Yevropa Ittifoqi va Buyuk Britaniya ro'yxatlarida bir joyda qidiring.</p>
+<header class="countryhead"><h1>📁 {{ _("Sanksiyalar ro'yxati") }}</h1></header>
+<p class="lede">{{ _("Bu kompaniya yoki odam xalqaro qora ro'yxatdami? AQSH, BMT, Yevropa Ittifoqi va Buyuk Britaniya ro'yxatlarida bir joyda qidiring.") }}</p>
 <div class="cta noprint"><span class="big" aria-hidden="true">🛡️</span>
-  <div><b>Hamkorlaringiz ko'pmi?</b><p class="muted small">Butun ro'yxatni Excel'dan yuklang — har bir nomni tekshiramiz, har hafta qayta tekshirib, o'zgarsa xabar beramiz, bank uchun hisobot tuzamiz.</p></div>
-  <a class="btnlink" href="/business">Biznes uchun →</a></div>
+  <div><b>{{ _("Hamkorlaringiz ko'pmi?") }}</b><p class="muted small">{{ _("Butun ro'yxatni Excel'dan yuklang — har bir nomni tekshiramiz, har hafta qayta tekshirib, o'zgarsa xabar beramiz, bank uchun hisobot tuzamiz.") }}</p></div>
+  <a class="btnlink" href="/business">{{ _("Biznes uchun") }} →</a></div>
 <form method="get" action="/sanctions" class="card debtpick">
   <div class="pickrow">
-    <input name="q" value="{{ q }}" maxlength="120" placeholder="Shaxs yoki kompaniya nomi: masalan Sberbank, Ivanov…" style="flex:2">
-    <select name="c" title="Davlat">
-      <option value="">— barcha davlatlar —</option>
-      {% for t, label in TIERS.items() %}<optgroup label="{{ label }}">
+    <input name="q" value="{{ q }}" maxlength="120" placeholder="{{ _("Shaxs yoki kompaniya nomi: masalan Sberbank, Ivanov…") }}" style="flex:2">
+    <select name="c" title="{{ _("Davlat") }}">
+      <option value="">{{ _("— barcha davlatlar —") }}</option>
+      {% for t, label in TIERS.items() %}<optgroup label="{{ _(label) }}">
         {% for o in options if o.tier == t %}<option value="{{ o.iso }}" {{ 'selected' if o.iso == iso }}>{{ o.name }}</option>{% endfor %}
       </optgroup>{% endfor %}
     </select>
-    <select name="list" title="Ro'yxat">
-      <option value="">Barcha ro'yxatlar</option>
-      {% for k, v in LISTS.items() %}<option value="{{ k }}" {{ 'selected' if lst == k }}>{{ v.label }}</option>{% endfor %}
+    <select name="list" title="{{ _("Ro'yxat") }}">
+      <option value="">{{ _("Barcha ro'yxatlar") }}</option>
+      {% for k, v in LISTS.items() %}<option value="{{ k }}" {{ 'selected' if lst == k }}>{{ _(v.label) }}</option>{% endfor %}
     </select>
-    <button>Qidirish</button>
+    <button>{{ _("Qidirish") }}</button>
   </div>
-  <p class="muted small">Rasmiy ro'yxatlar: AQSH OFAC, BMT Xavfsizlik Kengashi, Yevropa Ittifoqi, Buyuk Britaniya — jami
-    {{ "{:,}".format(totals.all).replace(",", " ") }} ta yozuv.
-    Lotin, kirill va inglizcha yozilishda qidirsa bo'ladi.</p>
+  <p class="muted small">{{ _("Rasmiy ro'yxatlar: AQSH OFAC, BMT Xavfsizlik Kengashi, Yevropa Ittifoqi, Buyuk Britaniya — jami") }}
+    {{ "{:,}".format(totals.all).replace(",", " ") }} {{ _("ta yozuv.") }}
+    {{ _("Lotin, kirill va inglizcha yozilishda qidirsa bo'ladi.") }}</p>
 </form>
 {% if error %}<p class="warn">{{ error }}</p>{% endif %}
 
-<p class="warn small">⚖️ Nom mos kelishi — bu shaxs yoki kompaniya ro'yxatda ekanini anglatmaydi: bir xil ismli boshqa odam bo'lishi mumkin.
-  Tug'ilgan sana, manzil, hujjat raqami bilan rasmiy manbada tekshiring
+<p class="warn small">⚖️ {{ _("Nom mos kelishi — bu shaxs yoki kompaniya ro'yxatda ekanini anglatmaydi: bir xil ismli boshqa odam bo'lishi mumkin. Tug'ilgan sana, manzil, hujjat raqami bilan rasmiy manbada tekshiring") }}
   ({% for k, v in LISTS.items() %}<a href="{{ v.official }}" target="_blank" rel="noopener">{{ k }}</a>{{ ', ' if not loop.last }}{% endfor %}).
-  Bu yuridik maslahat emas.</p>
+  {{ _("Bu yuridik maslahat emas.") }}</p>
 
 {% if not totals.all %}
   <div class="card">
-    <p>Ro'yxatlar hali yuklanmagan{% if state.sanctions %} — <b>hozir yuklanmoqda</b> (1–3 daqiqa){% endif %}.</p>
-    {% if is_admin(request) %}<form method="post" action="/sanctions/refresh"><button {{ 'disabled' if state.sanctions }}>Ro'yxatlarni yuklash</button></form>{% endif %}
+    <p>{{ _("Ro'yxatlar hali yuklanmagan") }}{% if state.sanctions %} — <b>{{ _("hozir yuklanmoqda") }}</b> (1–3 min){% endif %}.</p>
+    {% if is_admin(request) %}<form method="post" action="/sanctions/refresh"><button {{ 'disabled' if state.sanctions }}>{{ _("Ro'yxatlarni yuklash") }}</button></form>{% endif %}
   </div>
 {% endif %}
 
 {% if q %}
-<h2>“{{ q }}” bo'yicha natijalar <span class="muted small">{{ results|length }} ta{% if iso %} · {{ name(iso) }}{% endif %}</span></h2>
+<h2>“{{ q }}” {{ _("bo'yicha natijalar") }} <span class="muted small">{{ results|length }}{% if iso %} · {{ name(iso) }}{% endif %}</span></h2>
 {% if results %}
 <table class="facts">
-  <thead><tr><th>Nomi</th><th>Turi</th><th>Ro'yxat va dastur</th><th>Davlat</th><th>Kiritilgan</th><th>Moslik</th></tr></thead>
+  {{ thead(True) }}
   <tbody>{% for r in results %}{{ entry(r, True) }}{% endfor %}</tbody>
 </table>
-{% else %}<p class="muted">Hech narsa topilmadi. Bu “ro'yxatda yo'q” degani emas: nom boshqacha yozilgan bo'lishi mumkin.</p>{% endif %}
+{% else %}<p class="muted">{{ _("Hech narsa topilmadi. Bu “ro'yxatda yo'q” degani emas: nom boshqacha yozilgan bo'lishi mumkin.") }}</p>{% endif %}
 
 {% elif country %}
 <section class="debt">
-  <h2>{{ name(iso) }} <span class="muted small">sanksiya ro'yxatlarida shu davlatga bog'langan yozuvlar</span></h2>
+  <h2>{{ name(iso) }} <span class="muted small">{{ _("sanksiya ro'yxatlarida shu davlatga bog'langan yozuvlar") }}</span></h2>
   <div class="statgrid">
-    <div class="box"><b>{{ country.stat.total }}</b><span>jami yozuv</span></div>
-    {% for k in LISTS %}<div class="box"><b>{{ country.stat.lists.get(k, 0) }}</b><span>{{ LISTS[k].label }}</span></div>{% endfor %}
+    <div class="box"><b>{{ country.stat.total }}</b><span>{{ _("jami yozuv") }}</span></div>
+    {% for k in LISTS %}<div class="box"><b>{{ country.stat.lists.get(k, 0) }}</b><span>{{ _(LISTS[k].label) }}</span></div>{% endfor %}
   </div>
-  <p class="muted small">“Bog'langan” — yozuvdagi manzil, fuqarolik yoki kema bayrog'i shu davlat. Bu davlatning o'zi sanksiya ostida ekanini emas,
-    u yerda ro'yxatdagi shaxs va kompaniyalar qancha ekanini ko'rsatadi.</p>
+  <p class="muted small">{{ _("“Bog'langan” — yozuvdagi manzil, fuqarolik yoki kema bayrog'i shu davlat. Bu davlatning o'zi sanksiya ostida ekanini emas, u yerda ro'yxatdagi shaxs va kompaniyalar qancha ekanini ko'rsatadi.") }}</p>
+
+  {{ trend_block(trend, "") }}
+
   {% if country.stat.programs %}
-  <h3>Asosiy dasturlar</h3>
-  <p>{% for p, n in country.stat.programs %}<span class="chip">{{ p.split(': ')[0] }} · {{ PROGRAMS.get(p.split(': ', 1)[1], p.split(': ', 1)[1]) }} — {{ n }}</span>{% endfor %}</p>
-  {% endif %}
-  {% if country.years %}
-  <h3>Yillar bo'yicha <span class="muted small">(BMT, YeI, Buyuk Britaniya sanasi; OFAC sana bermaydi)</span></h3>
-  {% set mx = country.years|map(attribute=1)|max %}
-  <div class="bars">{% for y, n in country.years %}<div class="bar" title="{{ y }}: {{ n }}"><i style="height:{{ (n / mx * 100)|round }}%"></i><span>{{ y[2:] }}</span><b>{{ n }}</b></div>{% endfor %}</div>
+  <h3>{{ _("Asosiy dasturlar") }}</h3>
+  <p>{% for p, n in country.stat.programs %}<span class="chip">{{ p.split(': ')[0] }} · {{ _(PROGRAMS.get(p.split(': ', 1)[1], p.split(': ', 1)[1])) }} — {{ n }}</span>{% endfor %}</p>
   {% endif %}
 
   {% if country.news %}
-  <h3>Sanksiyalar haqida so'nggi yangiliklar</h3>
+  <h3>{{ _("Sanksiyalar haqida so'nggi yangiliklar") }}</h3>
   <ul class="plain">{% for a in country.news %}<li><a href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title }}</a> <span class="muted small">{{ a.publisher }} · {{ a.published|ago }}</span></li>{% endfor %}</ul>
   {% endif %}
 
-  <h3>Yozuvlar <span class="muted small">{{ country.rows|length }}{% if country.rows|length >= 200 %}+ (birinchi 200){% endif %}</span></h3>
-  <p class="small">{% for k, v in KINDS.items() %}<a href="/sanctions?c={{ iso }}&kind={{ k }}{% if lst %}&list={{ lst }}{% endif %}" class="chip{{ ' c' if kind == k }}">{{ v }}</a>{% endfor %}
-    {% if kind %}<a href="/sanctions?c={{ iso }}" class="small">hammasi</a>{% endif %}</p>
+  <h3>{{ _("Yozuvlar") }} <span class="muted small">{{ country.rows|length }}{% if country.rows|length >= 200 %}+ ({{ _("birinchi 200") }}){% endif %}</span></h3>
+  <p class="small">{% for k, v in KINDS.items() %}<a href="/sanctions?c={{ iso }}&kind={{ k }}{% if lst %}&list={{ lst }}{% endif %}" class="chip{{ ' c' if kind == k }}">{{ _(v) }}</a>{% endfor %}
+    {% if kind %}<a href="/sanctions?c={{ iso }}" class="small">{{ _("hammasi") }}</a>{% endif %}</p>
   {% if country.rows %}
   <table class="facts">
-    <thead><tr><th>Nomi</th><th>Turi</th><th>Ro'yxat va dastur</th><th>Davlat</th><th>Kiritilgan</th></tr></thead>
+    {{ thead() }}
     <tbody>{% for r in country.rows %}{{ entry(r) }}{% endfor %}</tbody>
   </table>
-  {% else %}<p class="muted">Bu davlatga bog'langan yozuv topilmadi.</p>{% endif %}
+  {% else %}<p class="muted">{{ _("Bu davlatga bog'langan yozuv topilmadi.") }}</p>{% endif %}
 </section>
 
 {% else %}
 {% if totals.all %}
 <section class="debt">
-  <h2>🇺🇿 O'zbekiston eksportyorlari uchun</h2>
+  {{ trend_block(trend, _("barcha ro'yxatlar")) }}
+
+  <h2>🇺🇿 {{ _("O'zbekiston eksportyorlari uchun") }}</h2>
   <div class="card">
-    <p>Ro'yxatlarda O'zbekistonga bog'langan <b>{{ uz.total or 0 }}</b> ta yozuv bor
+    <p>{{ _("Ro'yxatlarda O'zbekistonga bog'langan yozuvlar:") }} <b>{{ uz.total or 0 }}</b>
       {% if uz.lists %}({% for k, n in uz.lists.items() %}{{ k }}: {{ n }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}.
-      <a href="/sanctions?c=UZB">Hammasini ko'rish →</a></p>
-    <p class="small"><b>Ikkilamchi sanksiya nima?</b> AQSH, YeI va Buyuk Britaniya o'z ro'yxatlariga uchinchi davlatlardagi kompaniyalarni ham kiritadi —
-      ko'pincha sanksiya ostidagi davlatga (masalan Rossiya, Eron) ikki tomonlama foydalaniladigan tovar, ehtiyot qism, elektronika yetkazgani yoki
-      cheklovni chetlab o'tishga yordam bergani uchun. Bunday kompaniya bilan ishlagan bank va hamkorlar ham xavfga tushadi:
-      to'lov to'xtatiladi, hisob yopiladi, tovar chegarada ushlanadi.</p>
-    <p class="small"><b>Amaliy tekshiruv:</b> (1) xaridor, uning egasi va bankini shu yerda va rasmiy manbada qidiring;
-      (2) yakuniy foydalanuvchi va yakuniy manzilni yozma tasdiqlating; (3) tovar ikki tomonlama foydalaniladigan ro'yxatda bormi, aniqlang;
-      (4) shubha bo'lsa — yurist yoki bank komplayens bo'limi bilan maslahatlashing.</p>
+      <a href="/sanctions?c=UZB">{{ _("Hammasini ko'rish →") }}</a></p>
+    <p class="small"><b>{{ _("Ikkilamchi sanksiya nima?") }}</b> {{ _("AQSH, YeI va Buyuk Britaniya o'z ro'yxatlariga uchinchi davlatlardagi kompaniyalarni ham kiritadi — ko'pincha sanksiya ostidagi davlatga (masalan Rossiya, Eron) ikki tomonlama foydalaniladigan tovar, ehtiyot qism, elektronika yetkazgani yoki cheklovni chetlab o'tishga yordam bergani uchun. Bunday kompaniya bilan ishlagan bank va hamkorlar ham xavfga tushadi: to'lov to'xtatiladi, hisob yopiladi, tovar chegarada ushlanadi.") }}</p>
+    <p class="small"><b>{{ _("Amaliy tekshiruv:") }}</b> {{ _("(1) xaridor, uning egasi va bankini shu yerda va rasmiy manbada qidiring; (2) yakuniy foydalanuvchi va yakuniy manzilni yozma tasdiqlating; (3) tovar ikki tomonlama foydalaniladigan ro'yxatda bormi, aniqlang; (4) shubha bo'lsa — yurist yoki bank komplayens bo'limi bilan maslahatlashing.") }}</p>
   </div>
   {% if uz_rows %}
-  <details class="small"><summary>O'zbekistonga bog'langan yozuvlar ({{ uz_rows|length }})</summary>
+  <details class="small"><summary>{{ _("O'zbekistonga bog'langan yozuvlar") }} ({{ uz_rows|length }})</summary>
     <table class="facts">
-      <thead><tr><th>Nomi</th><th>Turi</th><th>Ro'yxat va dastur</th><th>Davlat</th><th>Kiritilgan</th></tr></thead>
+      {{ thead() }}
       <tbody>{% for r in uz_rows %}{{ entry(r) }}{% endfor %}</tbody>
     </table>
   </details>
   {% endif %}
   {% if recent %}
-  <h3>So'nggi kiritilganlar</h3>
+  <h3>{{ _("So'nggi kiritilganlar") }}</h3>
   <div class="tablewrap"><table class="facts">
-    <thead><tr><th>Nomi</th><th>Turi</th><th>Ro'yxat va dastur</th><th>Davlat</th><th>Kiritilgan</th></tr></thead>
+    {{ thead() }}
     <tbody>{% for r in recent %}{{ entry(r) }}{% endfor %}</tbody>
   </table></div>
   {% endif %}
-  <h3>Asosiy savdo hamkorlarida ro'yxatdagi yozuvlar</h3>
-  <p class="muted small">Ko'p yozuv — o'sha davlatdagi hamkorni ayniqsa sinchiklab tekshirish kerak degani.</p>
+  <h3>{{ _("Asosiy savdo hamkorlarida ro'yxatdagi yozuvlar") }}</h3>
+  <p class="muted small">{{ _("Ko'p yozuv — o'sha davlatdagi hamkorni ayniqsa sinchiklab tekshirish kerak degani.") }}</p>
   <div class="creditors">{% for p, n in partners %}
     <a class="cred" href="/sanctions?c={{ p }}"><span>{{ name(p) }}</span><b>{{ n }}</b></a>{% endfor %}</div>
 
-  <h3>Eng ko'p yozuv bog'langan davlatlar</h3>
+  <h3>{{ _("Eng ko'p yozuv bog'langan davlatlar") }}</h3>
   <table class="facts small-t">
-    <thead><tr><th>#</th><th>Davlat</th><th>Jami</th>{% for k in LISTS %}<th>{{ k }}</th>{% endfor %}</tr></thead>
+    <thead><tr><th>#</th><th>{{ _("Davlat") }}</th><th>{{ _("Jami") }}</th>{% for k in LISTS %}<th>{{ k }}</th>{% endfor %}</tr></thead>
     <tbody>{% for iso_, s in top %}
       <tr><td>{{ loop.index }}</td><td><a href="/sanctions?c={{ iso_ }}">{{ name(iso_) }}</a></td><td><b>{{ s.total }}</b></td>
         {% for k in LISTS %}<td>{{ s.lists.get(k, 0) }}</td>{% endfor %}</tr>
@@ -144,15 +166,15 @@
 {% endif %}
 {% endif %}
 
-<details class="small" style="margin-top:18px"><summary>Ro'yxatlar holati</summary>
+<details class="small" style="margin-top:18px"><summary>{{ _("Ro'yxatlar holati") }}</summary>
   <table class="facts small-t">
-    <thead><tr><th>Ro'yxat</th><th>Yozuvlar</th><th>Yangilangan</th><th></th></tr></thead>
+    <thead><tr><th>{{ _("Ro'yxat") }}</th><th>{{ _("Yozuvlar") }}</th><th>{{ _("Yangilangan") }}</th><th></th></tr></thead>
     <tbody>{% for k, v in LISTS.items() %}{% set s = status.get(k, {}) %}
-      <tr><td>{{ v.label }}</td><td>{{ totals.lists.get(k, 0) }}</td><td>{{ s.updated|ago if s.updated else '—' }}</td>
+      <tr><td>{{ _(v.label) }}</td><td>{{ totals.lists.get(k, 0) }}</td><td>{{ s.updated|ago if s.updated else '—' }}</td>
         <td class="{{ 'bad' if s.error }}">{{ s.error or '' }}</td></tr>
     {% endfor %}</tbody>
   </table>
-  <p class="muted">Ro'yxatlar haftada bir marta avtomatik yangilanadi.</p>
-  <form method="post" action="/sanctions/refresh"><button class="ghost small" {{ 'disabled' if state.sanctions }}>{{ 'Yuklanmoqda…' if state.sanctions else 'Hozir yangilash' }}</button></form>
+  <p class="muted">{{ _("Ro'yxatlar haftada bir marta avtomatik yangilanadi.") }}</p>
+  <form method="post" action="/sanctions/refresh"><button class="ghost small" {{ 'disabled' if state.sanctions }}>{{ _("Yuklanmoqda…") if state.sanctions else _("Hozir yangilash") }}</button></form>
 </details>
 {% endblock %}

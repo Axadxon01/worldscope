@@ -18,7 +18,7 @@
 
 {% if empty_db %}
 <div class="empty"><h2>{{ _("Yangiliklar hali yig'ilmagan") }}</h2>
-  <p>Dastur ishga tushganda manbalardan avtomatik yig'adi; bu 1–2 daqiqa oladi. Sahifani biroz kutib yangilang.</p></div>
+  <p>{{ _("Dastur ishga tushganda manbalardan avtomatik yig'adi; bu 1–2 daqiqa oladi. Sahifani biroz kutib yangilang.") }}</p></div>
 {% else %}
 
 <section class="today" aria-labelledby="today-h">
@@ -51,13 +51,13 @@
 
 {% if hero %}
 <section class="hero" aria-labelledby="hero-h">
-  <div class="globewrap"><canvas class="globe" id="heroglobe" aria-label="Dunyo globusi: davlatlar orasidagi asosiy aloqalar"></canvas></div>
+  <div class="globewrap"><canvas class="globe" id="heroglobe" aria-label="{{ _("Dunyo xaritasi") }}"></canvas></div>
   <div>
     <h2 id="hero-h">{{ _("Dunyo xaritasi") }}</h2>
     {% if hero.links %}
       <p class="muted small">{{ _("Davlatlar o'rtasida hozir nima bo'layotgani. Rasmchani bosing — oddiy tilda tushuntiradi.") }}
         {{ _("Istalgan davlatni bosing — uning boshqa davlatlar bilan barcha aloqalari ochiladi.") }}</p>
-      {% set W = {"conflict": "⚔️ Urush", "trade": "🚢 Savdo", "diplomacy": "🤝 Muzokara", "cooperation": "🏗️ Hamkorlik", "aid": "📦 Yordam", "pressure": "✋ Bosim", "rivalry": "♟️ Raqobat", "dependence": "⛓️ Qaramlik"} %}
+      {% set W = {"conflict": "⚔️ " ~ _("Urush"), "trade": "🚢 " ~ _("Savdo"), "diplomacy": "🤝 " ~ _("Muzokara"), "cooperation": "🏗️ " ~ _("Hamkorlik"), "aid": "📦 " ~ _("Yordam"), "pressure": "✋ " ~ _("Bosim"), "rivalry": "♟️ " ~ _("Raqobat"), "dependence": "⛓️ " ~ _("Qaramlik")} %}
       <ul>{% for l in hero.links[:6] %}<li data-i="{{ loop.index0 }}"><i class="t-{{ l.type }}"></i><span class="kw">{{ W.get(l.type, l.type) }}</span> <b>{{ hero.names.get(l.from, l.from) }} → {{ hero.names.get(l.to, l.to) }}</b> — {{ l.bubble or l.title }}</li>{% endfor %}</ul>
     {% else %}
       <p class="muted small">{{ _("Bugungi xarita hali tayyorlanmoqda. Hozircha globusda yangiliklarda tez-tez birga tilga olingan davlatlar kulrang chiziq bilan bog'langan. Istalgan davlatni bosing — uning aloqalari ochiladi.") }}</p>

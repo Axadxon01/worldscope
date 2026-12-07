@@ -15,6 +15,8 @@ from datetime import UTC, datetime, timedelta
 
 import analyze
 import db
+import facts
+import i18n
 
 MAP_DAYS = 30
 LIMIT = 16
@@ -24,6 +26,8 @@ NEWS = "news"
 
 
 def _usd(v: float) -> str:
+    if i18n.lang() != "uz":
+        return facts.human(v, "usd")
     if v >= 1e9:
         return f"{v / 1e9:.1f} mlrd $"
     if v >= 1e6:
@@ -83,6 +87,13 @@ def from_news(iso: str, articles: list[dict]) -> list[dict]:
                 "date": latest["published"][:10],
             }
         )  # fmt: skip
+        if i18n.lang() == "en":
+            t = str(i18n._(analyze.CATEGORIES[cats.most_common(1)[0][0]][0])).lower() if cats else ""
+            out[-1]["bubble"] = (
+                f"Written about together in {n} reports"
+                + (f", mostly on {t}" if t else "")
+                + (f". Latest: {latest['title']}")
+            )
     return out
 
 
@@ -105,6 +116,14 @@ def from_trade(iso: str, flows: dict | None, top: int = 6) -> list[dict]:
                 }
             )  # fmt: skip
             out[-1]["bubble"] += f"yiliga {_usd(v)}lik tovar {verb}."
+            if i18n.lang() == "en":
+                n_iso, n_p = analyze.display_name(iso), analyze.display_name(p)
+                out[-1]["title"] = f"Trade partner ({flows['year']})"
+                out[-1]["bubble"] = (
+                    f"{n_iso} sells {_usd(v)} of goods a year to {n_p}."
+                    if side == "exports"
+                    else f"{n_iso} buys {_usd(v)} of goods a year from {n_p}."
+                )
     out.sort(key=lambda x: -x["value"])
     return out
 
@@ -125,6 +144,8 @@ def build(iso: str, articles: list[dict], flows: dict | None = None, limit: int 
 def summary(iso: str, links: list[dict]) -> str:
     """'Rossiya hozir 9 ta davlat bilan bog'liq: 2 tasi bilan urush, 4 tasi bilan savdo…'"""
     name = analyze.display_name(iso)
+    if i18n.lang() == "en":
+        return _summary_en(name, links)
     if not links:
         return f"{name} haqida so'nggi kunlarda boshqa davlatlar bilan birga yozilgan xabar topilmadi."
     words = {
@@ -136,3 +157,17 @@ def summary(iso: str, links: list[dict]) -> str:
     if n_news := sum(x["type"] == NEWS for x in links):
         parts.append(f"{n_news} tasi bilan yangiliklarda birga yoziladi")
     return f"{name} hozir {len(links)} ta davlat bilan bog'liq: " + ", ".join(parts) + "."
+
+
+def _summary_en(name: str, links: list[dict]) -> str:
+    if not links:
+        return f"No recent reporting links {name} with other countries."
+    words = {
+        "conflict": "conflict", "trade": "trade", "diplomacy": "diplomacy", "cooperation": "cooperation",
+        "aid": "aid", "pressure": "pressure", "rivalry": "rivalry", "dependence": "dependence",
+    }  # fmt: skip
+    kinds = Counter(x["type"] for x in links if x["type"] != NEWS)
+    parts = [f"{words.get(k, k)} with {n}" for k, n in kinds.most_common()]
+    if n_news := sum(x["type"] == NEWS for x in links):
+        parts.append(f"in the news together with {n_news}")
+    return f"{name} is currently linked to {len(links)} countries: " + ", ".join(parts) + "."

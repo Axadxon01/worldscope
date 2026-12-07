@@ -30,6 +30,7 @@ from markupsafe import Markup, escape
 
 import accounts
 import analyze
+import charts
 import collectors
 import db
 import debt
@@ -254,6 +255,15 @@ async def _sanctions_when_stale(delay: float = 0) -> None:
         log.exception("sanctions refresh failed")
 
 
+async def _first_sanctions_snapshot() -> None:
+    """Lists loaded before the trend existed get their first count now, not at next week's refresh."""
+    try:
+        if await asyncio.to_thread(sanctions.needs_snapshot):
+            await asyncio.to_thread(sanctions.compute_stats)
+    except Exception:
+        log.exception("sanctions snapshot failed")
+
+
 @asynccontextmanager
 async def lifespan(_app):
     db.init(json.loads((HERE / "sources_default.json").read_text(encoding="utf-8")))
@@ -261,6 +271,7 @@ async def lifespan(_app):
     task = asyncio.create_task(_loop()) if os.environ.get("WS_LOOP", "1") == "1" else None
     if telegram_bot.enabled():
         _keep(asyncio.create_task(telegram_bot.setup_webhook()))
+    _keep(asyncio.create_task(_first_sanctions_snapshot()))
     yield
     if task:
         task.cancel()
@@ -484,6 +495,8 @@ templates.env.globals.update(
     asset=asset,
     uzname=lambda iso: analyze.display_name(iso, i18n.lang()),
     _=i18n._,
+    LANGS=i18n.LANGS,
+    UNTRANSLATED=i18n.UNTRANSLATED,
     ui_lang=i18n.lang,  # not "lang": several pages already pass a "lang" of their own
     pick=i18n.pick,
     public_url=telegram_bot.PUBLIC_URL,
@@ -556,7 +569,7 @@ def _feed_data(h: int, q: str, kind: str, cat: str, country: str) -> tuple[list,
             "co": [] if links else analyze.co_mentions(_articles(48))[:12],
             "coords": COORDS,
             "names": {k: analyze.display_name(k) for k in analyze.COUNTRY_INFO},
-            "types": analyze.LINK_TYPES,
+            "types": {k: str(i18n._(v)) for k, v in analyze.LINK_TYPES.items()},
         }
     if len(_FEED_CACHE) > 40:
         _FEED_CACHE.clear()
@@ -1222,16 +1235,15 @@ def map_page(request: Request, id: int | None = None, error: str = "", hours: st
             diff["since"] = before["created"]
     h = _hours(hours, 48)
     coords = {k: [round(v["lat"], 2), round(v["lon"], 2)] for k, v in analyze.COUNTRY_INFO.items()}
-    lang = current["lang"] if current else "uz"
-    names = {k: analyze.display_name(k, lang) for k in analyze.COUNTRY_INFO}
+    names = {k: analyze.display_name(k) for k in analyze.COUNTRY_INFO}  # in the page's language
     payload = {
         "geo": {v["name"]: k for k, v in analyze.COUNTRY_INFO.items()},
         "links": current["data"]["links"] if current else [],
         "co": analyze.co_mentions(_articles(h)),
         "coords": coords,
         "names": names,
-        "types": analyze.LINK_TYPES,
-        "cats": {k: v[0] for k, v in analyze.CATEGORIES.items()},
+        "types": {k: str(i18n._(v)) for k, v in analyze.LINK_TYPES.items()},
+        "cats": {k: str(i18n._(v[0])) for k, v in analyze.CATEGORIES.items()},
         "fresh": diff["new"] if diff else [],
         "trade": trade.upper()[:3] if pairs.valid(trade.upper()[:3]) else "",
         "c": c.upper()[:3] if c.upper()[:3] in analyze.COUNTRY_INFO else "",
@@ -1246,7 +1258,7 @@ def map_page(request: Request, id: int | None = None, error: str = "", hours: st
             "error": error,
             "hours": h,
             "payload": Markup(json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")),
-            "types": analyze.LINK_TYPES,
+            "types": {k: str(i18n._(v)) for k, v in analyze.LINK_TYPES.items()},
             "timeline": timeline,
             "diff": diff,
             "names": names,
@@ -1505,16 +1517,18 @@ async def analyze_debt(iso: str, lang: str) -> dict:
 
 
 @app.get("/debt", response_class=HTMLResponse)
-async def debt_page(request: Request, c: str = "", lang: str = "uz", error: str = ""):
+async def debt_page(request: Request, c: str = "", lang: str = "", error: str = ""):
     iso = c.upper()[:3]
-    lang = lang if lang in analyze.LANG_NAMES else "uz"
+    lang = lang if lang in analyze.LANG_NAMES else i18n.lang()
     figures, report = None, None
     if pairs.valid(iso):
         try:
-            figures = debt.view(await asyncio.wait_for(debt.country_debt(iso), 40))
+            raw = await asyncio.wait_for(debt.country_debt(iso), 40)
+            figures = debt.view(raw)
+            figures["chart"], figures["pins"] = debt_chart(raw, figures["years"])
         except Exception:
             log.exception("debt figures failed")
-            error = error or "Jahon banki ma'lumotlarini hozir olib bo'lmadi, birozdan keyin qayta oching."
+            error = error or str(i18n._("Jahon banki ma'lumotlarini hozir olib bo'lmadi, birozdan keyin qayta oching."))
         report = await asyncio.to_thread(_debt_report, iso, lang)
     recent = db.rows("SELECT iso, lang, created FROM debt_reports ORDER BY created DESC LIMIT 12")
     return templates.TemplateResponse(
@@ -1530,10 +1544,28 @@ async def debt_page(request: Request, c: str = "", lang: str = "uz", error: str 
             "options": pairs.country_options(),
             "TIERS": pairs.TIERS,
             "AREAS": dict(debt.AREAS),
-            "name": analyze.display_name,
+            "PURPOSES": debt.PURPOSE_LABELS,
+            "name": lambda c: analyze.display_name(c, i18n.lang()),
             "ai": analyze.ai_available(),
         },
     )
+
+
+def debt_chart(raw: dict, years: list[dict]) -> tuple:
+    """The debt line since 2008, with a numbered pin on each of the years it grew most."""
+    pins = {y: n for n, y in enumerate(debt.biggest_years(years), 1)}
+    svg = charts.line(
+        [
+            {"name": str(i18n._("Tashqi qarz, jami")), "color": "#2563eb", "fill": True,
+             "points": [p for p in raw["debt"].get("DT.DOD.DECT.CD", []) if p[0] >= 2008]},
+            {"name": str(i18n._("Davlat va davlat kafolatlagan qarz")), "color": "#d97706",
+             "points": [p for p in raw["debt"].get("DT.DOD.DPPG.CD", []) if p[0] >= 2008]},
+        ],
+        y_fmt=lambda v: facts.human(v, "usd"),
+        notes={n: y for y, n in pins.items()},
+        label=str(i18n._("Qarz qanday o'sdi")),
+    )  # fmt: skip
+    return svg, pins
 
 
 @app.post("/debt")
@@ -1577,17 +1609,17 @@ def sanctions_page(
         country = {
             "stat": st.get(iso, {"total": 0, "lists": {}, "kinds": {}, "programs": []}),
             "rows": sanctions.for_country(iso, lst, kind),
-            "years": sanctions.by_year(iso),
             "news": sanctions.news(iso),
         }
     top = sorted(st.items(), key=lambda kv: -kv[1]["total"])[:25]
     partners = [(p, st.get(p, {}).get("total", 0)) for p in sanctions.UZ_PARTNERS]
+    trend = None if q else sanction_trend(iso or "*")
     return templates.TemplateResponse(
         request,
         "sanctions.html",
         {
             "q": q, "iso": iso, "lst": lst, "kind": kind if kind in sanctions.KINDS else "", "error": error,
-            "results": results, "country": country, "top": top, "partners": partners,
+            "results": results, "country": country, "top": top, "partners": partners, "trend": trend,
             "uz": st.get("UZB", {}), "uz_rows": sanctions.for_country("UZB", limit=60) if not (q or iso) else [],
             "recent": sanctions.recent() if not (q or iso) else [],
             "status": sanctions.status(), "totals": sanctions.totals(), "LISTS": sanctions.LISTS,
@@ -1595,6 +1627,30 @@ def sanctions_page(
             "TIERS": pairs.TIERS, "name": analyze.display_name, "match": sanctions.match_label,
         },
     )  # fmt: skip
+
+
+def sanction_trend(iso: str) -> dict:
+    """The two sanctions lines for a country (or '*'): new listings per year, and entries in force."""
+    t = sanctions.trend(iso)
+    t["years_svg"] = charts.line(
+        [{"name": str(i18n._("Yangi kiritilganlar")), "points": t["years"], "color": "#e11d48", "fill": True}],
+        label=str(i18n._("Yil bo'yicha yangi kiritilgan yozuvlar")),
+        width=480,
+    )
+    if t["years"]:
+        last = [n for _, n in t["years"][-4:-1]]  # the three full years before this one
+        prev = [n for _, n in t["years"][-7:-4]]
+        t["pace"] = (sum(last), sum(prev)) if len(last) == 3 and len(prev) == 3 else None
+    t["counts_svg"] = (
+        charts.line(
+            [{"name": str(i18n._("Amaldagi yozuvlar")), "points": t["counts"], "color": "#2563eb"}],
+            label=str(i18n._("Amaldagi yozuvlar soni")),
+            width=480,
+        )
+        if len(t["counts"]) >= 2
+        else ""
+    )
+    return t
 
 
 # EU programme codes in the EU file, and a few OFAC ones, in words.
@@ -2560,7 +2616,10 @@ async def country_page(request: Request, iso: str = ""):
     watched = await asyncio.to_thread(
         db.one, "SELECT id FROM watch_items WHERE user_id = ? AND kind = 'country' AND value = ?", (_uid(request), iso)
     )
-    debt_rows = debt.view(dt)["debt_rows"][:3] if dt else []
+    dv = debt.view(dt) if dt else None
+    debt_rows = dv["debt_rows"][:3] if dv else []
+    debt_svg = debt_chart(dt, dv["years"])[0] if dv else ""
+    s_trend = await asyncio.to_thread(sanction_trend, iso)
     payload = {
         "geo": {v["name"]: k for k, v in analyze.COUNTRY_INFO.items()},
         "links": rel, "coords": COORDS, "focus": iso,
@@ -2576,6 +2635,7 @@ async def country_page(request: Request, iso: str = ""):
             "rel": rel, "rel_text": relations.summary(iso, rel),
             "TIER_SHORT": pairs.TIER_SHORT, "wb": wb, "INDICATORS": facts.INDICATORS, "human": facts.human,
             "r": r, "debt_rows": debt_rows, "debt_wait": dt is None, "sanc": sanctions.stats().get(iso),
+            "debt_svg": debt_svg, "s_trend": s_trend,
             "flows": tr, "trade_top": trade.top, "groups": groups, "links": links, "pairs_list": pair_list,
             "camps": sorted(camps.items(), key=lambda kv: -kv[1]), "CAMPS": framing.CAMP_LABELS, "preds": preds,
             "STATUS": predictions.STATUS_UZ, "watched": watched, "TYPES": analyze.LINK_TYPES,

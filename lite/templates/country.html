@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if iso %}{{ name(iso) }} · {% endif %}Davlatlar · WorldScope Lite{% endblock %}
+{% block title %}{% if iso %}{{ name(iso) }} · {% endif %}{{ _("Davlatlar") }} · WorldScope{% endblock %}
 {% block head %}{% if iso %}
 <script src="{{ asset('world/topojson-client.min.js') }}"></script>
 <script src="{{ asset('vendor/d3-array.min.js') }}"></script>
@@ -8,49 +8,48 @@
 {% endblock %}
 {% block body %}
 {% if not iso %}
-<h2>Davlatlar</h2>
+<h2>{{ _("Davlatlar") }}</h2>
 <form method="get" action="/country" class="card debtpick" onsubmit="location.href='/country/'+this.c.value; return false;">
   <div class="pickrow">
     <select name="c" required onchange="this.form.onsubmit()">
-      <option value="">— davlatni tanlang —</option>
-      {% for t, label in TIERS.items() %}<optgroup label="{{ label }}">{% for o in options if o.tier == t %}<option value="{{ o.iso }}">{{ o.name }}{% if o.name != o.en %} ({{ o.en }}){% endif %}</option>{% endfor %}</optgroup>{% endfor %}
+      <option value="">{{ _("— davlatni tanlang —") }}</option>
+      {% for t, label in TIERS.items() %}<optgroup label="{{ _(label) }}">{% for o in options if o.tier == t %}<option value="{{ o.iso }}">{{ o.name }}{% if o.name != o.en %} ({{ o.en }}){% endif %}</option>{% endfor %}</optgroup>{% endfor %}
     </select>
   </div>
-  <p class="muted small">Bitta davlat haqida hammasi bir sahifada: xavf indeksi, asosiy raqamlar, qarz, sanksiyalar, savdo hamkorlari,
-    AI xaritasidagi aloqalari, ikki davlat tahlillari, bashoratlar va so'nggi yangiliklar.</p>
+  <p class="muted small">{{ _("Bitta davlat haqida hammasi bir sahifada: xavf indeksi, asosiy raqamlar, qarz, sanksiyalar, savdo hamkorlari, AI xaritasidagi aloqalari, ikki davlat tahlillari, bashoratlar va so'nggi yangiliklar.") }}</p>
 </form>
 {% for t, label in TIERS.items() %}
-<h3>{{ label }}</h3>
+<h3>{{ _(label) }}</h3>
 <p class="countrylist">{% for o in options if o.tier == t %}<a href="/country/{{ o.iso }}">{{ o.name }}</a>{% endfor %}</p>
 {% endfor %}
 {% else %}
 <header class="countryhead">
   <div>
     <h1><span class="flag" aria-hidden="true">{{ flag }}</span> {{ name(iso) }} <span class="muted small">{{ en }}</span></h1>
-    <span class="tierb t{{ tier }}">{{ TIER_SHORT[tier] }}</span>
-    {% if r and r.score is not none %}<a href="/risk?c={{ iso }}" class="score" style="background:{{ r.color }}" title="Xavf indeksi: {{ r.band }}">Xavf {{ r.score|round|int }} / 100</a>{% endif %}
+    <span class="tierb t{{ tier }}">{{ {1: _("qudratli"), 2: _("o'rta kuch"), 3: _("rivojlanayotgan")}[tier] }}</span>
+    {% if r and r.score is not none %}<a href="/risk?c={{ iso }}" class="score" style="background:{{ r.color }}" title="{{ _("Xavf indeksi") }}: {{ _(r.band) }}">{{ _("Xavf") }} {{ r.score|round|int }} / 100</a>{% endif %}
     <p class="plain">🧭 {{ risk_text }}</p>
   </div>
   <div class="noprint">
-    {% if watched %}<span class="chip c">📌 Kuzatilmoqda</span>{% else %}
-    <form method="post" action="/watch/add" style="display:inline"><input type="hidden" name="kind" value="country"><input type="hidden" name="value" value="{{ iso }}"><button class="ghost">📌 Kuzatish</button></form>{% endif %}
+    {% if watched %}<span class="chip c">📌 {{ _("Kuzatilmoqda") }}</span>{% else %}
+    <form method="post" action="/watch/add" style="display:inline"><input type="hidden" name="kind" value="country"><input type="hidden" name="value" value="{{ iso }}"><button class="ghost">📌 {{ _("Kuzatish") }}</button></form>{% endif %}
     <button type="button" class="ghost" data-pdf="WorldScope - {{ name(iso) }}">📄 PDF</button>
   </div>
 </header>
 
 <div class="countrygrid">
-  <div class="globewrap mini"><canvas class="globe" id="cglobe" aria-label="{{ name(iso) }} globusda"></canvas></div>
+  <div class="globewrap mini"><canvas class="globe" id="cglobe" aria-label="{{ name(iso) }}"></canvas></div>
   <div>
-    <h3>Asosiy raqamlar <span class="muted small">Jahon banki</span></h3>
+    <h3>{{ _("Asosiy raqamlar") }} <span class="muted small">{{ _("Jahon banki") }}</span></h3>
     {% if wb %}
     <table class="facts small-t"><tbody>
-      {% for code, label, unit in INDICATORS if wb.get(code) %}<tr class="{{ 'old' if stale(wb[code].year) }}"><td>{{ label }}</td><td><b>{{ human(wb[code].value, unit) }}</b> <span class="yr">{{ wb[code].year }}{% if stale(wb[code].year) %} · eski ma'lumot{% endif %}</span></td></tr>{% endfor %}
+      {% for code, label, unit in INDICATORS if wb.get(code) %}<tr class="{{ 'old' if stale(wb[code].year) }}"><td>{{ _(label) }}</td><td><b>{{ human(wb[code].value, unit) }}</b> <span class="yr">{{ wb[code].year }}{% if stale(wb[code].year) %} · {{ _("eski ma'lumot") }}{% endif %}</span></td></tr>{% endfor %}
     </tbody></table>
-    {% else %}<p class="muted small">Raqamlar hali kelmadi — sahifani birozdan keyin yangilang.</p>{% endif %}
+    {% else %}<p class="muted small">{{ _("Raqamlar hali kelmadi — sahifani birozdan keyin yangilang.") }}</p>{% endif %}
     {% if r %}
-    <h3>Xavf indeksi <a class="small" href="/risk?c={{ iso }}">batafsil →</a></h3>
+    <h3>{{ _("Xavf indeksi") }} <a class="small" href="/risk?c={{ iso }}">{{ _("batafsil →") }}</a></h3>
     {% for c in r.components if c.value is not none %}
-      <div class="small rowbar"><span>{{ c.label }}</span><span class="meter"><i style="width:{{ c.value }}%;background:{{ 'var(--bad)' if c.value >= 60 else ('#eab308' if c.value >= 40 else 'var(--good)') }}"></i></span><b>{{ c.value|round|int }}</b></div>
+      <div class="small rowbar"><span>{{ _(c.label) }}</span><span class="meter"><i style="width:{{ c.value }}%;background:{{ 'var(--bad)' if c.value >= 60 else ('#eab308' if c.value >= 40 else 'var(--good)') }}"></i></span><b>{{ c.value|round|int }}</b></div>
     {% endfor %}
     {% endif %}
   </div>
@@ -58,49 +57,53 @@
 
 <div class="grid2">
   <section class="card">
-    <h3>💰 Qarz <a class="small" href="/debt?c={{ iso }}">batafsil →</a></h3>
+    <h3>💰 {{ _("Qarz") }} <a class="small" href="/debt?c={{ iso }}">{{ _("batafsil →") }}</a></h3>
     {% if debt_rows %}
-      <table class="facts small-t"><tbody>{% for d in debt_rows %}<tr><td>{{ d.label }}</td><td><b>{{ d.now }}</b> <span class="yr">{{ d.year }}</span></td></tr>{% endfor %}</tbody></table>
-    {% elif debt_wait %}<p class="muted small">Jahon banki ma'lumotlari yuklanmoqda — birozdan keyin yangilang.</p>
-    {% else %}<p class="muted small">Jahon bankida bu davlat qarzi haqida ma'lumot yo'q.</p>{% endif %}
+      <table class="facts small-t"><tbody>{% for d in debt_rows %}<tr><td>{{ _(d.label) }}</td><td><b>{{ d.now }}</b> <span class="yr">{{ d.year }}</span></td></tr>{% endfor %}</tbody></table>
+      {% if debt_svg %}<div class="chartbox mini">{{ debt_svg }}</div>
+      <p class="small"><a href="/debt?c={{ iso }}">{{ _("Har yili nima uchun qarz olingan →") }}</a></p>{% endif %}
+    {% elif debt_wait %}<p class="muted small">{{ _("Jahon banki ma'lumotlari yuklanmoqda — birozdan keyin yangilang.") }}</p>
+    {% else %}<p class="muted small">{{ _("Jahon bankida bu davlat qarzi haqida ma'lumot yo'q.") }}</p>{% endif %}
   </section>
   <section class="card">
-    <h3>📁 Sanksiyalar <a class="small" href="/sanctions?c={{ iso }}">ro'yxat →</a></h3>
-    {% if sanc %}<p><b>{{ sanc.total }}</b> ta kompaniya yoki odam ({{ name(iso) }}dagi manzil yoki fuqarolik bilan) xalqaro qora ro'yxatlarda turibdi:
+    <h3>📁 {{ _("Sanksiyalar") }} <a class="small" href="/sanctions?c={{ iso }}">{{ _("ro'yxat →") }}</a></h3>
+    {% if sanc %}<p><b>{{ sanc.total }}</b> {{ _("ta kompaniya yoki odam (shu davlatdagi manzil yoki fuqarolik bilan) xalqaro qora ro'yxatlarda turibdi:") }}
       {% for k, n in sanc.lists.items() %}{{ k }} {{ n }}{{ ", " if not loop.last }}{% endfor %}.</p>
-      <p class="small muted">Bu {{ name(iso) }}ning o'ziga sanksiya qo'yilgan degani emas. Faqat bu yerdagi hamkorni tekshirib ko'rish kerakligini bildiradi.</p>
-    {% else %}<p class="muted small">Ro'yxatlarda bu davlatga bog'langan yozuv yo'q{% if not sanc %} (yoki ro'yxatlar hali yuklanmagan){% endif %}.</p>{% endif %}
+      {% if s_trend and s_trend.years %}<div class="chartbox mini">{{ s_trend.years_svg }}</div>{% endif %}
+      {% if s_trend and s_trend.pace %}{% set a, b = s_trend.pace %}<p class="small trendline {{ 'up' if a > b else 'down' if a < b else '' }}">{{ '▲' if a > b else '▼' if a < b else '=' }} {{ _("oxirgi 3 yilda") }} <b>{{ a }}</b> {{ _("ta yangi yozuv, undan oldingi 3 yilda") }} <b>{{ b }}</b>.</p>{% endif %}
+      <p class="small muted">{{ _("Bu davlatning o'ziga sanksiya qo'yilgan degani emas. Faqat bu yerdagi hamkorni tekshirib ko'rish kerakligini bildiradi.") }}</p>
+    {% else %}<p class="muted small">{{ _("Ro'yxatlarda bu davlatga bog'langan yozuv yo'q (yoki ro'yxatlar hali yuklanmagan).") }}</p>{% endif %}
   </section>
   <section class="card">
-    <h3>🚢 Savdo hamkorlari {% if flows and flows.year %}<span class="muted small">UN Comtrade, {{ flows.year }}</span>{% endif %}
-      <a class="small" href="/map?trade={{ iso }}">globusda →</a></h3>
+    <h3>🚢 {{ _("Savdo hamkorlari") }} {% if flows and flows.year %}<span class="muted small">UN Comtrade, {{ flows.year }}</span>{% endif %}
+      <a class="small" href="/map?trade={{ iso }}">{{ _("globusda →") }}</a></h3>
     {% if flows and flows.year %}
       <div class="tradecols">
-        <div><b class="small">Eksport</b>{% for p, v in trade_top(flows.exports, 6) %}<div class="small"><a href="/country/{{ p }}">{{ name(p) }}</a> — {{ human(v, "usd") }}</div>{% endfor %}</div>
-        <div><b class="small">Import</b>{% for p, v in trade_top(flows.imports, 6) %}<div class="small"><a href="/country/{{ p }}">{{ name(p) }}</a> — {{ human(v, "usd") }}</div>{% endfor %}</div>
+        <div><b class="small">{{ _("Eksport") }}</b>{% for p, v in trade_top(flows.exports, 6) %}<div class="small"><a href="/country/{{ p }}">{{ name(p) }}</a> — {{ human(v, "usd") }}</div>{% endfor %}</div>
+        <div><b class="small">{{ _("Import") }}</b>{% for p, v in trade_top(flows.imports, 6) %}<div class="small"><a href="/country/{{ p }}">{{ name(p) }}</a> — {{ human(v, "usd") }}</div>{% endfor %}</div>
       </div>
-    {% elif flows %}<p class="muted small">Bu davlat UN Comtrade'ga so'nggi yillar uchun ma'lumot bermagan.</p>
-    {% else %}<p class="muted small">Comtrade ma'lumotlari yuklanmoqda — birozdan keyin yangilang.</p>{% endif %}
+    {% elif flows %}<p class="muted small">{{ _("Bu davlat UN Comtrade'ga so'nggi yillar uchun ma'lumot bermagan.") }}</p>
+    {% else %}<p class="muted small">{{ _("Comtrade ma'lumotlari yuklanmoqda — birozdan keyin yangilang.") }}</p>{% endif %}
   </section>
   <section class="card">
-    <h3>🗞️ Kim ko'p yozmoqda <span class="muted small">so'nggi {{ 7 }} kun</span></h3>
-    {% if camps %}{% for k, n in camps %}<span class="chip">{{ CAMPS[k] }} — {{ n }}</span>{% endfor %}
-      <p class="small"><a href="/framing">OAV talqinini solishtirish →</a></p>
-    {% else %}<p class="muted small">Ma'lum lagerlardan xabar topilmadi.</p>{% endif %}
+    <h3>🗞️ {{ _("Kim ko'p yozmoqda") }} <span class="muted small">{{ _("so'nggi 7 kun") }}</span></h3>
+    {% if camps %}{% for k, n in camps %}<span class="chip">{{ _(CAMPS[k]) }} — {{ n }}</span>{% endfor %}
+      <p class="small"><a href="/framing">{{ _("OAV talqinini solishtirish →") }}</a></p>
+    {% else %}<p class="muted small">{{ _("Ma'lum lagerlardan xabar topilmadi.") }}</p>{% endif %}
   </section>
 </div>
 
-<h3 id="aloqalar">🌐 Boshqa davlatlar bilan aloqalari</h3>
+<h3 id="aloqalar">🌐 {{ _("Boshqa davlatlar bilan aloqalari") }}</h3>
 <p class="plain">🧭 {{ rel_text }}</p>
 {% if rel %}
-{% set SRC = {"ai": "AI tahlili", "news": "yangiliklar", "trade": "savdo statistikasi"} %}
-<ul class="plain rellist">{% for l in rel %}<li><span class="chip t-{{ l.type }}">{{ TYPES.get(l.type, "📰 Yangiliklarda birga") }}</span> <b>{{ name(l.from) }} → {{ name(l.to) }}</b> — {{ l.bubble or l.title }}
+{% set SRC = {"ai": _("AI tahlili"), "news": _("yangiliklar"), "trade": _("savdo statistikasi")} %}
+<ul class="plain rellist">{% for l in rel %}<li><span class="chip t-{{ l.type }}">{{ _(TYPES.get(l.type, "📰 Yangiliklarda birga")) }}</span> <b>{{ name(l.from) }} → {{ name(l.to) }}</b> — {{ l.bubble or l.title }}
   <span class="muted small">· {{ SRC.get(l.src, l.src) }}{% if l.date %}, {{ l.date }}{% endif %}</span></li>{% endfor %}</ul>
-<p class="small"><a href="/map?c={{ iso }}">Globusda katta qilib ko'rish →</a></p>
+<p class="small"><a href="/map?c={{ iso }}">{{ _("Globusda katta qilib ko'rish →") }}</a></p>
 {% endif %}
 
 {% if pairs_list %}
-<h3>⚖️ Ikki davlat tahlillari</h3>
+<h3>⚖️ {{ _("Ikki davlat tahlillari") }}</h3>
 <table class="facts small-t"><tbody>{% for p in pairs_list %}
   <tr><td><a href="/pair?a={{ iso }}&b={{ p.other }}{% if p.c %}&c={{ p.c }}{% endif %}&lang={{ p.lang }}">{{ name(iso) }} ↔ {{ name(p.other) }}{% if p.c %} ({{ name(p.c) }}){% endif %}</a></td>
     <td><b class="{{ 'pos' if p.score > 1 else 'neg' if p.score < -1 else 'mid' }}">{{ '%+d'|format(p.score) }}</b> {{ p.label }}</td><td class="small">{{ p.created|ago }}</td></tr>
@@ -108,20 +111,20 @@
 {% endif %}
 
 {% if preds %}
-<h3>🎯 Bashoratlar</h3>
+<h3>🎯 {{ _("Bashoratlar") }}</h3>
 <table class="facts small-t"><tbody>{% for p in preds %}
-  <tr><td>{{ name(p.a) }} ↔ {{ name(p.b) }}: {{ p.title }}</td><td>{{ p.chance }}%</td><td class="small">{{ STATUS[p.status] }} · {{ p.due[:10] }}</td></tr>
+  <tr><td>{{ name(p.a) }} ↔ {{ name(p.b) }}: {{ p.title }}</td><td>{{ p.chance }}%</td><td class="small">{{ _(STATUS[p.status]) }} · {{ p.due[:10] }}</td></tr>
 {% endfor %}</tbody></table>
-<p class="small"><a href="/predictions">Bashoratlar hisobi →</a></p>
+<p class="small"><a href="/predictions">{{ _("Bashoratlar hisobi →") }}</a></p>
 {% endif %}
 
-<h3>📰 So'nggi voqealar</h3>
+<h3>📰 {{ _("So'nggi voqealar") }}</h3>
 {% if groups %}
 <ul class="list">{% for g in groups %}{% set pubs = g|map(attribute='publisher')|unique|list %}
   <li class="art"><a class="t" href="{{ g[0].url }}" target="_blank" rel="noopener noreferrer">{{ g[0].title }}</a>
-    <div class="meta">{{ pubs[:3]|join(', ') }}{% if pubs|length > 3 %} va yana {{ pubs|length - 3 }}{% endif %} · {{ g[0].published|ago }}</div></li>
+    <div class="meta">{{ pubs[:3]|join(', ') }}{% if pubs|length > 3 %} +{{ pubs|length - 3 }}{% endif %} · {{ g[0].published|ago }}</div></li>
 {% endfor %}</ul>
-{% else %}<p class="muted small">So'nggi bir haftada bu davlat haqida xabar yig'ilmagan.</p>{% endif %}
+{% else %}<p class="muted small">{{ _("So'nggi bir haftada bu davlat haqida xabar yig'ilmagan.") }}</p>{% endif %}
 
 <script>
 (function () {

@@ -350,7 +350,16 @@ COLUMNS = ("list", "uid", "kind", "name", "aliases", "countries", "programs", "l
 def store(lst: str, records: list[dict]) -> int:
     """Replace one list's records; drop duplicates of an id the publisher repeats."""
     unique = {r["uid"]: r for r in records}
+    old = {r["uid"]: r["countries"] for r in db.rows("SELECT uid, countries FROM sanctions WHERE list = ?", (lst,))}
+    changes = _diff(old, {u: r["countries"] for u, r in unique.items()}) if old else {}
     with db.tx() as c:
+        day = collectors.now_iso()[:10]
+        c.executemany(  # a second refresh on the same day adds to the first
+            "INSERT INTO sanction_changes (day, list, iso, added, removed) VALUES (?,?,?,?,?) "
+            "ON CONFLICT (day, list, iso) DO UPDATE SET added = sanction_changes.added + excluded.added, "
+            "removed = sanction_changes.removed + excluded.removed",
+            [(day, lst, iso, a, r) for iso, (a, r) in changes.items()],
+        )
         c.execute("DELETE FROM sanctions WHERE list = ?", (lst,))
         c.executemany(
             f"INSERT INTO sanctions ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
@@ -361,6 +370,16 @@ def store(lst: str, records: list[dict]) -> int:
             (f"sanctions:{lst}", json.dumps({"updated": collectors.now_iso(), "count": len(unique)})),
         )
     return len(unique)
+
+
+def _diff(old: dict[str, str], new: dict[str, str]) -> dict[str, list[int]]:
+    """{iso: [added, removed]} between two versions of one list ('*' counts every entry)."""
+    out: dict[str, list[int]] = {}
+    for uids, col, side in ((new.keys() - old.keys(), 0, new), (old.keys() - new.keys(), 1, old)):
+        for uid in uids:
+            for iso in ["*", *side[uid].split()]:
+                out.setdefault(iso, [0, 0])[col] += 1
+    return out
 
 
 async def refresh(only: list[str] | None = None) -> dict:
@@ -442,7 +461,24 @@ def compute_stats() -> dict:
         for iso, s in per.items()
     }
     db.cache_put(STATS_KEY, stats)
+    _count_snapshot(stats)
     return stats
+
+
+def needs_snapshot() -> bool:
+    return loaded() and db.one("SELECT COUNT(*) AS n FROM sanction_counts")["n"] == 0
+
+
+def _count_snapshot(stats: dict) -> None:
+    """Entries in force today, per country and in all: the line that can go down as well as up."""
+    total = db.one("SELECT COUNT(*) AS n FROM sanctions")["n"]
+    if not total:
+        return
+    day = collectors.now_iso()[:10]
+    rows = [(day, "*", total)] + [(day, iso, s["total"]) for iso, s in stats.items()]
+    with db.tx() as c:
+        c.execute("DELETE FROM sanction_counts WHERE day = ?", (day,))
+        c.executemany("INSERT INTO sanction_counts (day, iso, total) VALUES (?,?,?)", rows)
 
 
 def stats() -> dict:
@@ -550,6 +586,37 @@ def for_country(iso: str, lst: str = "", kind: str = "", limit: int = 200) -> li
     sql += " ORDER BY listed DESC, name LIMIT ?"
     params.append(limit)
     return [_row(r) for r in db.rows(sql, params)]
+
+
+def trend(iso: str = "*") -> dict:
+    """Everything the trend charts need, for one country or ('*') for all lists.
+
+    - "years": new listings per year (UN, EU and UK give a date; OFAC does not), every year filled in;
+    - "counts": entries in force at each refresh since tracking began (can fall as well as rise);
+    - "changes": entries added and removed at each refresh, newest first."""
+    sql, params = "SELECT listed FROM sanctions WHERE listed <> ''", ()
+    if iso != "*":
+        sql, params = sql + " AND countries LIKE ?", (f"% {iso} %",)
+    c = Counter(r["listed"][:4] for r in db.rows(sql, params) if r["listed"][:4].isdigit())
+    this_year = datetime.now(UTC).year
+    years = []
+    if c:
+        first = max(min(int(y) for y in c), this_year - 24)
+        years = [(y, c.get(str(y), 0)) for y in range(first, this_year + 1)]
+    counts = [
+        (r["day"], r["total"])
+        for r in db.rows("SELECT day, total FROM sanction_counts WHERE iso = ? ORDER BY day", (iso,))
+    ]
+    changes = [
+        dict(r)
+        for r in db.rows(
+            "SELECT day, SUM(added) AS added, SUM(removed) AS removed FROM sanction_changes WHERE iso = ? "
+            "GROUP BY day ORDER BY day DESC LIMIT 26",
+            (iso,),
+        )
+    ]
+    since = db.one("SELECT MIN(day) AS d FROM sanction_counts")
+    return {"years": years, "counts": counts, "changes": changes, "since": (since or {}).get("d") or ""}
 
 
 def by_year(iso: str) -> list[tuple[str, int]]:

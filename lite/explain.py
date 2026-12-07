@@ -14,8 +14,9 @@ from datetime import UTC, datetime
 
 import analyze
 import db
+import i18n
 
-PER_RUN = 18  # with Russian too, a bigger batch would not fit one answer
+PER_RUN = 12  # with Russian and English too, a bigger batch would not fit one answer
 TOPIC = {  # category → (emoji, plain words); also the topics offered when a visitor says what interests them
     "conflict": ("⚔️", "urush yoki to'qnashuv"),
     "defense": ("🛡️", "qurol va armiya"),
@@ -93,9 +94,11 @@ For each numbered news story write:
   abroad, trade, gas, safety, the region). Write "" unless there is a real, direct link: do not invent one.
 - "emoji": one fitting emoji.
 - "title_ru", "simple_ru", "why_ru": the same three in Russian ("why_ru" is "" when "why" is "").
+- "title_en", "simple_en", "why_en": the same three in English ("why_en" is "" when "why" is "").
 Only use what the headline and snippet say. Return ONLY JSON:
 {"items": [{"n": 1, "title": "...", "simple": "...", "why": "...", "emoji": "...",
-            "title_ru": "...", "simple_ru": "...", "why_ru": "..."}]}"""
+            "title_ru": "...", "simple_ru": "...", "why_ru": "...",
+            "title_en": "...", "simple_en": "...", "why_en": "..."}]}"""
 
 
 def write(groups: list[list[dict]]) -> dict[str, dict]:
@@ -124,7 +127,8 @@ def write(groups: list[list[dict]]) -> dict[str, dict]:
         val = {"emoji": str(it.get("emoji", "🌍")).strip()[:4] or "🌍", "simple": simple[:220],
                "title": str(it.get("title", "")).strip()[:160],
                "why": str(it.get("why", "")).strip()[:220], "ai": True}  # fmt: skip
-        for f, cap in (("title_ru", 160), ("simple_ru", 220), ("why_ru", 220)):
+        for f, cap in (("title_ru", 160), ("simple_ru", 220), ("why_ru", 220),
+                       ("title_en", 160), ("simple_en", 220), ("why_en", 220)):  # fmt: skip
             val[f] = str(it.get(f, "")).strip()[:cap]
         db.cache_put(f"explain:{k}", val)
         out[k] = val
@@ -133,6 +137,8 @@ def write(groups: list[list[dict]]) -> dict[str, dict]:
 
 def risk_sentence(r: dict | None, name: str) -> str:
     """'O'zbekiston bilan ishlash xavfi o'rtachadan past (100 dan 39).' plus the biggest and smallest part."""
+    if i18n.lang() == "en":
+        return _risk_sentence_en(r, name)
     if not r or r.get("score") is None:
         return f"{name} uchun xavf indeksini hisoblashga ma'lumot yetarli emas."
     parts = [c for c in r["components"] if c["value"] is not None]
@@ -143,6 +149,20 @@ def risk_sentence(r: dict | None, name: str) -> str:
         s += f" Eng ko'p tashvish: {worst['label'].lower()} ({round(worst['value'])} ball)."
     if best is not worst and best["value"] < 40:
         s += f" Eng kam xavf: {best['label'].lower()} ({round(best['value'])} ball)."
+    return s
+
+
+def _risk_sentence_en(r: dict | None, name: str) -> str:
+    if not r or r.get("score") is None:
+        return f"There is not enough data to score the risk of working with {name}."
+    parts = [c for c in r["components"] if c["value"] is not None]
+    worst = max(parts, key=lambda c: c["value"])
+    best = min(parts, key=lambda c: c["value"])
+    s = f"Trade and partnership risk with {name}: {i18n._(r['band'])} ({round(r['score'])} out of 100)."
+    if worst["value"] >= 40:
+        s += f" Biggest concern: {str(i18n._(worst['label'])).lower()} ({round(worst['value'])} points)."
+    if best is not worst and best["value"] < 40:
+        s += f" Lowest risk: {str(i18n._(best['label'])).lower()} ({round(best['value'])} points)."
     return s
 
 

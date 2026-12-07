@@ -2243,3 +2243,152 @@ def test_channel_post(client, monkeypatch):
     monkeypatch.setattr(app_mod, "refresh", no_refresh)
     res = asyncio_run(app_mod.job_digest(force=True))
     assert res["channel"] == 1 and "@worldscope_test" in sent
+
+
+# ------------------------------------------------------------------ English, charts, sanctions trend, debt by year
+
+
+def test_english_interface(client):
+    c, _ = client
+    r = c.get("/lang/en?next=/", follow_redirects=True)
+    assert r.status_code == 200 and '<html lang="en">' in r.text
+    assert "What happened in the world today?" in r.text and "Bugun dunyoda" not in r.text
+    assert "English" in r.text and 'hreflang="ru"' in r.text
+    assert "This section is in Uzbek for now." not in c.get("/news").text
+    assert "This section is in Uzbek for now." not in c.get("/country/UZB").text
+    assert "This section is in Uzbek for now." in c.get("/pair").text
+    t = c.get("/country/UZB").text
+    assert "Key figures" in t and "Uzbekistan" in t
+    m = c.get("/map").text
+    assert "Map of ties" in m and '"evidence": "Evidence"' in m
+    c.get("/lang/uz")
+    assert "Bugun dunyoda" in c.get("/").text
+
+
+def test_i18n_tables_cover_the_same_keys():
+    import i18n
+
+    assert set(i18n.LANGS) == {"uz", "ru", "en"}
+    assert not set(i18n.RU) - set(i18n.EN), "every Russian phrase has an English one"
+    i18n.set_lang("en")
+    try:
+        assert i18n.ago(90) == "1 h ago" and i18n._("Qarzlar") == "Debt"
+        assert i18n.pick({"title": "uz", "title_en": "en"}, "title") == "en"
+    finally:
+        i18n.set_lang("uz")
+
+
+def test_human_numbers_follow_the_language(client):
+    _, app_mod = client
+    import i18n
+
+    facts = app_mod.facts
+    assert facts.human(88e9, "usd") == "88.0 mlrd $"
+    i18n.set_lang("en")
+    try:
+        assert facts.human(88e9, "usd") == "$88.0bn" and facts.human(-3.5e6, "usd") == "-$3.5m"
+        assert facts.human(12.34, "pct") == "12.3%"
+    finally:
+        i18n.set_lang("uz")
+
+
+def test_line_chart_svg():
+    import charts
+
+    svg = str(
+        charts.line(
+            [{"name": "A", "points": [(2010, 5.0), (2015, 12.0), (2020, 9.0)], "color": "#f00", "fill": True}],
+            notes={1: 2015},
+            label="test",
+        )
+    )
+    assert svg.startswith('<svg class="chart"') and "<polyline" in svg and "<polygon" in svg
+    assert "A · 2015: 12" in svg and ">2010<" in svg and 'class="pinc"' in svg
+    assert charts.line([]) == ""
+    one = str(charts.line([{"name": "N", "points": [("2026-12-07", 33000)]}]))
+    assert "<circle" in one and "<polyline" not in one
+    assert charts.nice_ticks(0, 87) == [0, 25, 50, 75, 100]
+
+
+def test_sanctions_trend_tracks_additions_and_removals(client, tmp_path):
+    c, app_mod = client
+    S = load_sample_lists(app_mod, tmp_path)
+    import db
+
+    first = S.trend("UZB")
+    assert first["counts"] and first["counts"][-1][1] >= 2 and first["changes"] == []  # a first load is not "added"
+    assert first["years"] and first["years"][-1][0] == NOW.year
+    # next refresh: one Uzbek entry leaves the UK list, a new one arrives
+    uk = S.parse_uk(tmp_path / "uk")
+    dropped = next(r for r in uk if "UZB" in r["countries"])
+    new = dict(dropped, uid="NEW0001", name="NEW TRADING LLC", search="new trading llc")
+    S.store("UK", [r for r in uk if r is not dropped] + [new])
+    ch = db.rows("SELECT * FROM sanction_changes WHERE iso = 'UZB'")
+    assert ch and ch[0]["added"] == 1 and ch[0]["removed"] == 1
+    assert db.one("SELECT added, removed FROM sanction_changes WHERE iso = '*'")["removed"] == 1
+    S.compute_stats()
+    t = S.trend("UZB")
+    assert t["changes"][0]["added"] == 1 and t["since"] == NOW.date().isoformat()
+    page = c.get("/sanctions?c=UZB").text
+    assert "ko'paymoqdami yoki kamaymoqdami" in page and '<svg class="chart"' in page and "+1" in page
+    assert '<svg class="chart"' in c.get("/sanctions").text  # all lists together
+    assert '<svg class="chart"' in c.get("/country/UZB").text
+
+
+DEBT_YEARS = json.loads(json.dumps(DEBT_DATA))
+DEBT_YEARS["debt"]["DT.DOD.DECT.CD"] = [[2018, 18.3e9], [2019, 25.0e9], [2020, 37.2e9], [2021, 44.9e9]]
+DEBT_YEARS["debt"]["DT.DOD.DPPG.CD"] = [[2018, 12e9], [2019, 15e9], [2020, 20e9], [2021, 24e9]]
+DEBT_YEARS["debt"]["DT.DOD.DIMF.CD"] = [[2019, 0.4e9], [2020, 0.8e9], [2021, 1.5e9]]
+DEBT_YEARS["creditor_years"] = {
+    "2019": {"730": {"name": "China", "value": 3.0e9}, "915": {"name": "Asian Dev. Bank", "value": 4.0e9}},
+    "2020": {"730": {"name": "China", "value": 4.3e9}, "915": {"name": "Asian Dev. Bank", "value": 5.1e9}},
+}
+DEBT_YEARS["projects"] = [
+    {"id": "P9", "name": "COVID-19 Emergency Response", "date": "2020-04-10", "amount": 95e6, "status": "Closed",
+     "sector": "", "pdo": "To respond to the COVID-19 pandemic.", "purpose": "covid", "url": "https://x/p9"},
+    {"id": "P8", "name": "Regional Roads Project", "date": "2020-11-02", "amount": 300e6, "status": "Active",
+     "sector": "", "pdo": "To improve road connectivity.", "purpose": "transport", "url": "https://x/p8"},
+]  # fmt: skip
+
+
+def test_debt_years_explain_the_growth(client, monkeypatch):
+    c, app_mod = client
+    debt = app_mod.debt
+    assert debt.purpose("Second Rural Infrastructure Development Project") == "urban"
+    assert debt.purpose("Development Policy Operation for reforms") == "budget"
+    assert debt.purpose("Something else entirely") == "other"
+    rows = debt.years(DEBT_YEARS)
+    y2020 = next(r for r in rows if r["year"] == 2020)
+    assert y2020["change"] == 37.2e9 - 25.0e9 and y2020["wb_n"] == 2 and y2020["purposes"] == ["transport", "covid"]
+    assert [x["name"] for x in y2020["rising"]][:2] == ["Xitoy", "Osiyo taraqqiyot banki (ADB)"] and y2020["imf_up"]
+    assert debt.biggest_years(rows, 2) == [2020, 2021]
+    assert "Year by year" in debt.prompt_block("Uzbekistan", DEBT_YEARS)
+
+    async def fake_country(iso):
+        return json.loads(json.dumps(DEBT_YEARS))
+
+    monkeypatch.setattr(debt, "country_debt", fake_country)
+    t = c.get("/debt?c=UZB").text
+    assert '<svg class="chart"' in t and "Har yili nima uchun qarz olindi" in t and "Regional Roads Project" in t
+    assert "Rasmiy maqsad:" in t and "XVF krediti:" in t
+    c.get("/lang/en")
+    t = c.get("/debt?c=UZB").text
+    assert "How the debt grew" in t and "Why it borrowed, year by year" in t and "Lent more:" in t
+    assert "China" in t and "Asian Development Bank (ADB)" in t and "$12.2bn" in t and "Roads and transport" in t
+    c.get("/lang/uz")
+
+
+def test_debt_report_explains_big_years():
+    import debt
+
+    raw = {"summary": "S", "borrowing_years": [
+        {"year": 2020, "why": "Pandemic spending.", "basis": "general", "evidence": [1, 9]},
+        {"year": 2020, "why": "dup", "basis": "news"}, {"year": "x", "why": "bad"}, {"year": 2019, "why": ""},
+        {"year": 2019, "why": "Eurobond.", "basis": "weird", "evidence": [2]},
+    ]}  # fmt: skip
+    items = [{"title": "a", "url": "u1", "publisher": "p", "published": "2020-01-01"},
+             {"title": "b", "url": "u2", "publisher": "p", "published": "2020-01-01"}]  # fmt: skip
+    out = debt.clean_report(raw, items)
+    assert [y["year"] for y in out["borrowing_years"]] == [2020, 2019]
+    assert out["borrowing_years"][0]["evidence"] == [1] and out["borrowing_years"][1]["basis"] == "figures"
+    assert {s["n"] for s in out["sources"]} == {1, 2}

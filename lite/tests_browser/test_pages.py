@@ -143,11 +143,10 @@ def test_language_switch_and_service_worker(site, browser):
     page, errors = _page(browser, site)
     page.evaluate("localStorage.setItem('ws-prefs-asked', '1')")
     page.goto(site + "/")
-    page.click("a.langbtn")
-    page.wait_for_load_state()
-    assert page.locator("html").get_attribute("lang") == "ru" and "Что произошло" in page.content()
+    for code, words in (("ru", "Что произошло"), ("en", "What happened in the world today?"), ("uz", "Bugun dunyoda")):
+        page.click(".langmenu summary")
+        page.click(f".langmenu a[lang={code}]")
+        page.wait_for_load_state()
+        assert page.locator("html").get_attribute("lang") == code and words in page.content()
     assert page.evaluate("navigator.serviceWorker.getRegistration().then(r => !!r)")
-    page.click("a.langbtn")
-    page.wait_for_load_state()
-    assert page.locator("html").get_attribute("lang") == "uz"
     assert not errors, errors

@@ -1087,11 +1087,13 @@ UZ_NAMES |= {
 }
 
 
-def display_name(iso: str, lang: str = "uz") -> str:
+def display_name(iso: str, lang: str | None = None) -> str:
+    """The country's name in the given language, or the page's language when none is given."""
+    import i18n
+
+    lang = lang or i18n.lang()
     info = COUNTRY_INFO.get(iso, {})
     if lang == "ru":
-        import i18n
-
         return i18n.RU_NAMES.get(iso) or info.get("name", iso)
     return (UZ_NAMES.get(iso) if lang == "uz" else None) or info.get("name", iso)
 
