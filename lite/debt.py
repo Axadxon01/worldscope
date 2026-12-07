@@ -28,6 +28,7 @@ import analyze
 import collectors
 import db
 import facts
+import i18n
 import pairs
 
 log = logging.getLogger("worldscope.debt")
@@ -70,12 +71,30 @@ INSTITUTIONS = [
 
 
 def lender_name(row: dict) -> str:
+    lang = i18n.lang()
     if row.get("iso"):
-        return analyze.display_name(row["iso"])
+        return analyze.display_name(row["iso"], lang)
     for prefix, uz in INSTITUTIONS:
         if row["name"].startswith(prefix):
-            return uz
+            return uz if lang == "uz" else INSTITUTIONS_EN.get(prefix, row["name"])
     return row["name"]
+
+
+INSTITUTIONS_EN = {
+    "Bondholders": "Bondholders (Eurobonds)", "Asian Dev. Bank": "Asian Development Bank (ADB)",
+    "Asian Infrastructure": "Asian Infrastructure Investment Bank (AIIB)", "World Bank-IDA": "World Bank — IDA",
+    "World Bank-IBRD": "World Bank — IBRD", "Islamic Dev. Bank": "Islamic Development Bank (IsDB)",
+    "European Bank for Reconstruction": "European Bank for Reconstruction and Development (EBRD)",
+    "European Investment Bank": "European Investment Bank (EIB)",
+    "OPEC Fund": "OPEC Fund for International Development",
+    "African Dev. Bank": "African Development Bank (AfDB)",
+    "Inter-American Dev. Bank": "Inter-American Development Bank",
+    "International Fund for Agricultural": "International Fund for Agricultural Development (IFAD)",
+    "Eurasian Development Bank": "Eurasian Development Bank (EDB)",
+    "New Development Bank": "New Development Bank (BRICS)",
+    "Arab Fund": "Arab Fund for Economic and Social Development", "Kuwait Fund": "Kuwait Fund",
+    "Saudi Fund": "Saudi Fund for Development",
+}  # fmt: skip
 
 
 # what changed at home
@@ -179,7 +198,7 @@ async def _creditors(client: httpx.AsyncClient, iso: str) -> dict:
 
 
 async def _wb_projects(client: httpx.AsyncClient, iso: str) -> list[dict]:
-    """The World Bank's latest loans and grants to the country."""
+    """The World Bank's loans and grants to the country, newest first, with what each was meant to do."""
     iso2 = ISO2.get(iso)
     if not iso2:
         return []
@@ -189,10 +208,10 @@ async def _wb_projects(client: httpx.AsyncClient, iso: str) -> list[dict]:
             params={
                 "format": "json",
                 "countrycode_exact": iso2,
-                "rows": 15,
+                "rows": 300,
                 "sort": "boardapprovaldate",
                 "order": "desc",
-                "fl": "id,project_name,boardapprovaldate,totalcommamt,status,sector1,url,lendinginstr",
+                "fl": "id,project_name,boardapprovaldate,totalcommamt,status,sector1,url,lendinginstr,pdo",
             },
         )
         projects = (r.json().get("projects") or {}).values() if r.status_code == 200 else []
@@ -202,23 +221,80 @@ async def _wb_projects(client: httpx.AsyncClient, iso: str) -> list[dict]:
     for p in projects:
         amt = str(p.get("totalcommamt") or "0").replace(",", "")
         sector = p.get("sector1")
+        name = " ".join(str(p.get("project_name") or "").split())[:160]
+        pdo = " ".join(str(p.get("pdo") or "").split())[:400]
         out.append(
             {
                 "id": p.get("id", ""),
-                "name": " ".join(str(p.get("project_name") or "").split())[:160],
+                "name": name,
                 "date": str(p.get("boardapprovaldate") or "")[:10],
                 "amount": float(amt) if amt.replace(".", "").isdigit() else None,
                 "status": p.get("status", ""),
                 "sector": (sector.get("Name") if isinstance(sector, dict) else sector) or "",
+                "instrument": p.get("lendinginstr", "") or "",
+                "pdo": pdo,
+                "purpose": purpose(f"{name} {pdo} {p.get('lendinginstr', '')}"),
                 "url": f"https://projects.worldbank.org/en/projects-operations/project-detail/{p.get('id', '')}",
             }
         )
-    return [p for p in out if p["name"]]
+    out = [p for p in out if p["name"]]
+    out.sort(key=lambda p: p["date"] or "0", reverse=True)
+    return out
+
+
+# What a loan was for, from its name and stated objective (the API's own sector field is mostly empty).
+# The first match wins, so the more specific purposes come first.
+PURPOSES = [
+    ("covid", "COVID-19 va favqulodda holat", ("covid", "pandemic", "emergency response", "crisis response")),
+    ("budget", "Byudjetni qo'llab-quvvatlash va islohotlar",
+     ("development policy", "policy operation", "budget support", "reform", "dpo", "dpl", "program-for-results")),
+    ("energy", "Energetika", ("energy", "power", "electric", "solar", "wind", "gas", "hydro", "heating", "grid")),
+    ("transport", "Yo'llar va transport", ("road", "highway", "transport", "railway", "rail", "corridor", "logistic")),
+    ("water", "Suv va irrigatsiya", ("water", "irrigation", "sanitation", "drainage", "aral", "sewer")),
+    ("agriculture", "Qishloq xo'jaligi", ("agri", "farm", "horticulture", "livestock", "rural enterprise", "food")),
+    ("health", "Sog'liqni saqlash", ("health", "hospital", "medical", "nutrition", "disease")),
+    ("education", "Ta'lim", ("education", "school", "skills", "university", "learning", "teacher")),
+    ("social", "Ijtimoiy himoya", ("social protection", "social assistance", "safety net", "poverty", "vulnerable")),
+    ("finance", "Moliya va xususiy sektor",
+     ("finance", "financial", "bank", "credit line", "sme", "private sector", "enterprise", "investment climate")),
+    ("urban", "Shahar va mahalla infratuzilmasi", ("urban", "city", "municipal", "housing", "rural infrastructure")),
+    ("digital", "Raqamli xizmatlar", ("digital", "broadband", "e-government", "ict")),
+    ("environment", "Ekologiya va iqlim", ("climate", "environment", "landscape", "resilien", "forest")),
+]  # fmt: skip
+
+
+def purpose(text: str) -> str:
+    t = text.lower()
+    for key, _label, words in PURPOSES:
+        if any(w in t for w in words):
+            return key
+    return "other"
+
+
+PURPOSE_LABELS = {k: label for k, label, _ in PURPOSES} | {"other": "Boshqa maqsadlar"}
+
+
+async def _creditor_years(client: httpx.AsyncClient, iso: str, start: int = 2008) -> dict[str, dict]:
+    """Public debt owed to each creditor, every year: {"2020": {code: {"name", "value"}}}."""
+    years = ";".join(f"YR{y}" for y in range(start, datetime.now(UTC).year + 1))
+    try:
+        r = await client.get(
+            f"{WB}/sources/6/country/{iso}/series/DT.DOD.DPPG.CD/counterpart-area/all/time/{years}",
+            params={"format": "json", "per_page": 8000},
+        )
+        rows = _counterpart_rows(r.json()) if r.status_code == 200 else []
+    except (httpx.HTTPError, ValueError):
+        return {}
+    out: dict[str, dict] = {}
+    for x in rows:
+        if x["code"] != "WLD" and x["year"].isdigit():
+            out.setdefault(x["year"], {})[x["code"]] = {"name": x["name"], "value": x["value"]}
+    return out
 
 
 async def country_debt(iso: str) -> dict:
     """Every figure for one borrower, from cache when fresh."""
-    cached = await asyncio.to_thread(db.cache_get, f"debt:{iso}", CACHE_DAYS)
+    cached = await asyncio.to_thread(db.cache_get, f"debt2:{iso}", CACHE_DAYS)
     if cached is not None:
         return cached
     async with httpx.AsyncClient(headers={"User-Agent": collectors.UA}, timeout=httpx.Timeout(30.0)) as client:
@@ -228,8 +304,10 @@ async def country_debt(iso: str) -> dict:
             *(_series(client, iso, code, src) for code, src in debt_codes + out_codes),
             _creditors(client, iso),
             _wb_projects(client, iso),
+            _creditor_years(client, iso),
         )
-        series, creditors, projects = results[: len(debt_codes) + len(out_codes)], results[-2], results[-1]
+        k = len(debt_codes) + len(out_codes)
+        series, creditors, projects, by_year = results[:k], results[k], results[k + 1], results[k + 2]
         debt = dict(zip([c for c, _ in debt_codes], series[: len(debt_codes)], strict=True))
         outcomes = dict(zip([c for c, _ in out_codes], series[len(debt_codes) :], strict=True))
     data = {
@@ -237,10 +315,11 @@ async def country_debt(iso: str) -> dict:
         "outcomes": outcomes,
         "creditors": creditors,
         "projects": projects,
+        "creditor_years": by_year,
         "fetched": collectors.now_iso(),
     }
     if any(debt.values()) or creditors["rows"]:
-        await asyncio.to_thread(db.cache_put, f"debt:{iso}", data)
+        await asyncio.to_thread(db.cache_put, f"debt2:{iso}", data)
     return data
 
 
@@ -349,7 +428,75 @@ def view(data: dict) -> dict:
         "creditors": cred,
         "projects": data["projects"],
         "first_loan": first_loan,
+        "years": years(data),
     }
+
+
+def _lender(code: str, name: str) -> str:
+    by_code = {v: k for k, v in CREDITOR_CODES.items()}
+    return lender_name({"iso": by_code.get(code, ""), "name": name})
+
+
+def years(data: dict, since: int = 2008) -> list[dict]:
+    """Year by year, newest first: how much the debt moved and what the records say it was borrowed for.
+
+    Only documented movements are named: which creditors lent more that year (World Bank IDS), IMF
+    credit, and the World Bank loans approved that year with their stated objective. Bilateral and bond
+    lenders do not publish a purpose here, so a year can have a size and lenders but no stated reason."""
+    total = dict(p for p in data["debt"].get("DT.DOD.DECT.CD", []) if p[0] >= since)
+    public = dict(p for p in data["debt"].get("DT.DOD.DPPG.CD", []) if p[0] >= since)
+    imf = dict(data["debt"].get("DT.DOD.DIMF.CD", []))
+    by_year = data.get("creditor_years") or {}
+    projects: dict[int, list[dict]] = {}
+    for pr in data.get("projects") or []:
+        if pr["date"][:4].isdigit() and pr.get("amount"):
+            projects.setdefault(int(pr["date"][:4]), []).append(pr)
+    out = []
+    for y in sorted(total, reverse=True):
+        prev = total.get(y - 1)
+        if prev is None:
+            continue
+        change = total[y] - prev
+        lenders = []
+        cur, old = by_year.get(str(y), {}), by_year.get(str(y - 1), {})
+        for code, row in cur.items():
+            d = row["value"] - (old.get(code) or {}).get("value", 0)
+            if abs(d) >= max(20e6, 0.01 * (public.get(y) or total[y])):
+                lenders.append({"name": _lender(code, row["name"]), "change": d, "change_h": facts.human(d, "usd")})
+        lenders.sort(key=lambda x: -x["change"])
+        wb = sorted(projects.get(y, []), key=lambda pr: -(pr["amount"] or 0))
+        kinds: dict[str, float] = {}
+        for pr in wb:
+            kinds[pr["purpose"]] = kinds.get(pr["purpose"], 0) + pr["amount"]
+        imf_d = imf[y] - imf[y - 1] if y in imf and y - 1 in imf else None
+        out.append(
+            {
+                "year": y,
+                "total": total[y],
+                "total_h": facts.human(total[y], "usd"),
+                "change": change,
+                "change_h": facts.human(change, "usd"),
+                "pct": 100 * change / prev if prev else None,
+                "public_change_h": facts.human(public[y] - public[y - 1], "usd")
+                if y in public and y - 1 in public
+                else "",
+                "rising": [x for x in lenders if x["change"] > 0][:4],
+                "falling": [x for x in lenders if x["change"] < 0][-2:],
+                "imf_h": facts.human(imf_d, "usd") if imf_d and abs(imf_d) >= 10e6 else "",
+                "imf_up": bool(imf_d and imf_d > 0),
+                "wb": wb[:3],
+                "wb_n": len(wb),
+                "wb_sum_h": facts.human(sum(pr["amount"] for pr in wb), "usd") if wb else "",
+                "purposes": [k for k, _ in sorted(kinds.items(), key=lambda kv: -kv[1])][:3],
+            }
+        )
+    return out
+
+
+def biggest_years(rows: list[dict], n: int = 5) -> list[int]:
+    """The years the debt grew most, oldest first: they get a numbered pin on the chart."""
+    up = sorted((r for r in rows if r["change"] > 0), key=lambda r: -r["change"])[:n]
+    return sorted(r["year"] for r in up)
 
 
 def prompt_block(name: str, data: dict) -> str:
@@ -373,6 +520,18 @@ def prompt_block(name: str, data: dict) -> str:
     for p in data["projects"][:10]:
         amount = facts.human(p["amount"], "usd") if p["amount"] else "?"
         lines.append(f"- World Bank project {p['date']}: {p['name']} ({p['sector']}), {amount}, {p['status']}")
+    rows = years(data)
+    if rows:
+        lines.append("Year by year (external debt change; creditors that lent more; IMF; World Bank loans approved):")
+    for r in rows[:16]:
+        bits = [f"{r['year']}: {'+' if r['change'] >= 0 else ''}{r['change_h']}"]
+        if r["rising"]:
+            bits.append("more owed to " + ", ".join(f"{x['name']} +{x['change_h']}" for x in r["rising"]))
+        if r["imf_h"]:
+            bits.append(f"IMF credit {'+' if r['imf_up'] else ''}{r['imf_h']}")
+        for pr in r["wb"][:2]:
+            bits.append(f'WB approved "{pr["name"]}" {facts.human(pr["amount"], "usd")}: {pr["pdo"][:160]}')
+        lines.append("  - " + "; ".join(bits))
     for code, _, _area, label, unit, _ in OUTCOME_SERIES:
         pts = [p for p in data["outcomes"].get(code, []) if p[0] >= 2010]
         if pts:
@@ -441,8 +600,15 @@ Return JSON only:
               "evidence": [n]}],
  "red_flags": [{"text": "a reported risk or problem, worded as reported", "evidence": [n]}],
  "watch": ["signal to watch", "..."],
+ "borrowing_years": [{"year": 2020, "why": "1-2 sentences: why the debt rose (or fell) that year and what the money
+                      was for", "basis": "figures|news|general", "evidence": [n]}],
  "data_note": "one sentence on how complete the figures and news were"
 }
+"borrowing_years": the 3-6 years in the year-by-year figures where the debt moved most. Ground each in those
+figures (which creditors lent more, World Bank loan objectives, IMF credit) and cite news where it helps.
+"basis": "figures" when the year-by-year figures show it, "news" when cited items do, "general" only for
+widely known public context (a pandemic, a war, a currency crisis, a reform programme) that the figures
+cannot show; never invent a specific loan, amount or project.
 "effects": exactly the seven areas, in this order: procurement, corruption, construction, investment,
 social, education, health. creditors: the 3-6 largest. uses: 2-8. red_flags: 0-5. watch: 2-4.
 Write every text field in {lang}."""
@@ -458,6 +624,24 @@ def _ev(lst, n_items: int) -> list[int]:
         if 1 <= n <= n_items and n not in out:
             out.append(n)
     return out
+
+
+def _years_clean(raw, n_items: int) -> list[dict]:
+    out, seen = [], set()
+    for y in raw or []:
+        if not isinstance(y, dict) or not str(y.get("why", "")).strip():
+            continue
+        try:
+            year = int(y.get("year"))
+        except (TypeError, ValueError):
+            continue
+        if not 1990 <= year <= datetime.now(UTC).year or year in seen:
+            continue
+        seen.add(year)
+        basis = y.get("basis") if y.get("basis") in ("figures", "news", "general") else "figures"
+        ev = _ev(y.get("evidence"), n_items)
+        out.append({"year": year, "why": str(y["why"]).strip()[:500], "basis": basis, "evidence": ev})
+    return sorted(out, key=lambda x: -x["year"])[:6]
 
 
 def clean_report(raw: dict, items: list[dict]) -> dict:
@@ -502,12 +686,13 @@ def clean_report(raw: dict, items: list[dict]) -> dict:
             if isinstance(f, dict) and f.get("text")
         ],
         "watch": [str(w)[:200] for w in (raw.get("watch") or [])[:4] if w],
+        "borrowing_years": _years_clean(raw.get("borrowing_years"), n),
         "data_note": str(raw.get("data_note", ""))[:300],
     }
     # a red flag about crime or corruption must rest on a report
     out["red_flags"] = [f for f in out["red_flags"] if f["evidence"]]
     used = set()
-    for group in (out["uses"], out["effects"], out["red_flags"]):
+    for group in (out["uses"], out["effects"], out["red_flags"], out["borrowing_years"]):
         for x in group:
             used.update(x["evidence"])
     out["sources"] = [

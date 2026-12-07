@@ -93,6 +93,21 @@ To'liq WorldScope (`frontend/`, `backend/`) o'zgarishsiz qoladi; bu papka undan 
   "PDF sifatida saqlash" oynasi toza, yorug' ko'rinishda ochiladi.
 - **Telefon**: pastki menyu, globus barmoq bilan aylanadi, sahifa esa vertikal suriladi.
 
+- **Uch til** (`/lang/uz`, `/lang/ru`, `/lang/en`): sarlavhadagi 🌐 menyu. Inglizcha jadval `i18n_en.py` da, kalit —
+  o'zbekcha matn. Yangiliklar, globus, davlat, qarz va sanksiyalar sahifalari inglizcha to'liq; qolgan chuqur bo'limlarda
+  "This section is in Uzbek for now" yozuvi chiqadi (`i18n.UNTRANSLATED`). AI hikoya izohlari ham inglizcha yoziladi.
+- **Yangi globus**: multfilm belgilari o'rniga sirtdan ko'tarilgan yorqin yoylar, har yoy tepasida raqam, atmosfera
+  nuri, borilgan davlatda puls halqasi. Yozuvlar faqat diqqat markazidagi 3–5 ta aloqada chiqadi.
+- **Sanksiyalar trendi**: `/sanctions` va `/sanctions?c=UZB` da ikkita chiziqli grafik — yil bo'yicha yangi kiritilgan
+  yozuvlar (BMT, YeI, Buyuk Britaniya sanasi) va amaldagi yozuvlar soni. Har haftalik yangilanishda qo'shilgan va
+  chiqarilganlar `sanction_changes`, kunlik jami `sanction_counts` jadvaliga yoziladi, shuning uchun chiziq kamayishni ham
+  ko'rsatadi (kuzatuv shu versiyadan boshlanadi; avvalgi chiqarilganlar tiklanmaydi).
+- **Qarz qanday o'sdi**: `/debt` da 2008 dan beri tashqi va davlat qarzi grafigi, eng ko'p o'sgan 5 yilga raqamli
+  belgi, va har yil uchun hujjatlangan sabablar: qaysi kreditorga qarz ko'paygan (Jahon banki IDS), XVF krediti, o'sha
+  yili tasdiqlangan Jahon banki kreditlari va ularning rasmiy maqsadi. AI tahlili katta yillar uchun qisqa izoh yozadi
+  va har birini "raqamlardan / yangiliklardan / umumiy bilim" deb belgilaydi.
+- Grafiklar serverda oddiy SVG sifatida chiziladi (`charts.py`): skriptsiz ishlaydi va PDF'da ham chiqadi.
+
 Faqat sarlavha, qisqa matn va havola saqlanadi. Paywall va bot himoyasi aylanib o'tilmaydi.
 Instagram'ning ochiq API'si yo'q va scraping qoidalariga zid, shuning uchun qo'shilmagan.
 

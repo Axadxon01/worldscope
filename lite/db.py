@@ -140,6 +140,20 @@ CREATE TABLE IF NOT EXISTS sanctions (
     search      TEXT NOT NULL DEFAULT '',   -- normalised names, " | "-separated
     UNIQUE (list, uid)
 );
+CREATE TABLE IF NOT EXISTS sanction_changes (  -- entries added and removed at each list refresh
+    day         TEXT NOT NULL,          -- YYYY-MM-DD
+    list        TEXT NOT NULL,
+    iso         TEXT NOT NULL,          -- '*' for the whole list
+    added       INTEGER NOT NULL DEFAULT 0,
+    removed     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, list, iso)
+);
+CREATE TABLE IF NOT EXISTS sanction_counts (   -- entries in force per country, one row per refresh day
+    day         TEXT NOT NULL,
+    iso         TEXT NOT NULL,          -- '*' for all lists together
+    total       INTEGER NOT NULL,
+    PRIMARY KEY (day, iso)
+);
 CREATE TABLE IF NOT EXISTS framings (
     id          INTEGER PRIMARY KEY,
     created     TEXT NOT NULL,

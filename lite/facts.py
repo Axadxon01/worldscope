@@ -18,6 +18,7 @@ import httpx
 
 import collectors
 import db
+import i18n
 
 HERE = Path(__file__).parent
 CACHE_DAYS = 30
@@ -42,11 +43,24 @@ def human(value: float | None, unit: str) -> str:
         return "—"
     if unit == "pct":
         return f"{value:.1f}%"
+    lang = i18n.lang()
+    if lang == "en":  # $1.8tn, $88.0bn, 3.5m
+        pre = "$" if unit == "usd" else ""
+        sign = "-" if value < 0 else ""
+        for size, word in ((1e12, "tn"), (1e9, "bn"), (1e6, "m"), (1e3, "k")):
+            if abs(value) >= size:
+                return f"{sign}{pre}{abs(value) / size:.1f}{word}"
+        return f"{sign}{pre}{abs(value):,.0f}"
+    words = WORDS_RU if lang == "ru" else WORDS_UZ
     suffix = " $" if unit == "usd" else ""
-    for size, word in ((1e12, "trln"), (1e9, "mlrd"), (1e6, "mln"), (1e3, "ming")):
+    for size, word in words:
         if abs(value) >= size:
             return f"{value / size:.1f} {word}{suffix}"
     return f"{value:,.0f}{suffix}"
+
+
+WORDS_UZ = ((1e12, "trln"), (1e9, "mlrd"), (1e6, "mln"), (1e3, "ming"))
+WORDS_RU = ((1e12, "трлн"), (1e9, "млрд"), (1e6, "млн"), (1e3, "тыс."))
 
 
 async def _world_bank(client: httpx.AsyncClient, isos: list[str]) -> dict[str, dict]:

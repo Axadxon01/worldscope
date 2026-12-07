@@ -14,7 +14,9 @@
 <meta property="og:image" content="{{ public_url }}/static/og.png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:url" content="{{ public_url }}{{ request.url.path }}">
-<meta property="og:locale" content="{{ 'ru_RU' if ui_lang() == 'ru' else 'uz_UZ' }}">
+<meta property="og:locale" content="{{ {'ru': 'ru_RU', 'en': 'en_US'}.get(ui_lang(), 'uz_UZ') }}">
+{% for code in LANGS %}<link rel="alternate" hreflang="{{ code }}" href="{{ public_url }}/lang/{{ code }}?next={{ request.url.path|urlencode }}">
+{% endfor %}
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/static/icon-192.png">
@@ -52,9 +54,13 @@
     <button class="telegraph {{ 'tapping' if state.running }}" {{ 'disabled' if state.running }} title="Yangi xabarlarni olish (admin)"><span class="key" aria-hidden="true">📡</span><span class="hide-s"> Yangilash</span></button>
     {% elif state.last_run %}<span class="muted hide-s" title="{{ _("Yangiliklar har 25 daqiqada avtomatik yig'iladi") }}">🕒 {{ _("yangilandi") }} {{ state.last_run|ago }}</span>{% endif %}
     <button type="button" class="ghost themebtn" id="themebtn" title="{{ _("Tun / pergament rejimi") }}" aria-label="{{ _("Rejimni almashtirish") }}">☾</button>
-    <a class="ghost langbtn" href="/lang/{{ 'uz' if ui_lang() == 'ru' else 'ru' }}?next={{ (path ~ ('?' ~ request.url.query if request.url.query else ''))|urlencode }}" title="{{ _("Til") }}" lang="{{ 'uz' if ui_lang() == 'ru' else 'ru' }}">{{ "UZ" if ui_lang() == "ru" else "RU" }}</a>
+    {% set here = (path ~ ('?' ~ request.url.query if request.url.query else ''))|urlencode %}
+    <details class="more langmenu"><summary class="ghost langbtn" title="{{ _("Til") }}">🌐 {{ ui_lang()|upper }}</summary>
+      <div class="menu right">{% for code, label in LANGS.items() %}
+        <a href="/lang/{{ code }}?next={{ here }}" lang="{{ code }}" class="{{ 'on' if code == ui_lang() }}" {{ 'aria-current=true' if code == ui_lang() }}>{{ label }}</a>{% endfor %}
+      </div></details>
     {% if user %}
-    <details class="more usermenu"><summary title="Akkaunt">👤 <span class="hide-s">{{ user.username }}</span> ▾</summary>
+    <details class="more usermenu"><summary title="{{ _("Akkaunt") }}">👤 <span class="hide-s">{{ user.username }}</span> ▾</summary>
       <div class="menu right">
         <a href="/account">{{ _("Profil va Telegram") }}</a>
         {% if user.role == 'admin' %}<a href="/admin">{{ _("Boshqaruv") }}</a>{% endif %}
@@ -65,12 +71,12 @@
     {% elif path not in ("/login", "/register") %}<a class="btnlink ghostlink signin" href="/login?next={{ path|urlencode }}">{{ _("Kirish") }}</a>{% endif %}
   </form>
 </header>
-<main id="main" tabindex="-1" class="{% block mainclass %}{% endblock %}">{% if ui_lang() == "ru" and (path.startswith(("/pair", "/risk", "/debt", "/framing", "/predictions", "/brief", "/sanctions", "/country", "/map", "/watch", "/account", "/admin", "/sources", "/screening", "/business", "/verify"))) %}<p class="langnote">{{ _("Bu bo'lim hozircha faqat o'zbek tilida.") }}</p>{% endif %}{% block body %}{% endblock %}</main>
+<main id="main" tabindex="-1" class="{% block mainclass %}{% endblock %}">{% if ui_lang() != "uz" and (path.startswith(UNTRANSLATED[ui_lang()])) %}<p class="langnote">{{ _("Bu bo'lim hozircha faqat o'zbek tilida.") }}</p>{% endif %}{% block body %}{% endblock %}</main>
 <nav class="bottomnav" aria-label="{{ _("Asosiy bo'limlar") }}">
   {% for href, icon, label in main_items %}
   <a href="{{ href }}" class="{{ is_on(href) }}"><span>{{ icon }}</span>{{ _(label) }}</a>{% endfor %}
 </nav>
-<div id="aiwait" hidden><div class="hg" aria-hidden="true">⏳</div><p>AI o'ylayapti… <span id="secs">0</span> s</p><p class="muted small">Odatda 20–60 soniya</p></div>
+<div id="aiwait" hidden><div class="hg" aria-hidden="true">⏳</div><p>{{ _("AI o'ylayapti…") }} <span id="secs">0</span> s</p><p class="muted small">{{ _("Odatda 20–60 soniya") }}</p></div>
 <footer>{{ _("WorldScope yangiliklarni o'zi yozmaydi: sarlavha, qisqa matn va havola saqlanadi, to'liq matn manbaning o'zida.") }}
   · <a href="/business">{{ _("Biznes uchun") }}</a> · <a href="/feedback?page={{ path|urlencode }}">{{ _("Xato topdingizmi?") }}</a>{% if admin %} · Ma'lumotlar: {{ db_where() }}{% endif %}</footer>
 <script id="glossary" type="application/json">{{ glossary_json }}</script>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Xarita · WorldScope Lite{% endblock %}
+{% block title %}{{ _("Globus") }} · WorldScope{% endblock %}
 {% block mainclass %}wide{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="/static/leaflet/leaflet.css">
@@ -7,40 +7,59 @@
 <script src="/static/world/topojson-client.min.js"></script>
 <script src="/static/vendor/d3-array.min.js"></script>
 <script src="/static/vendor/d3-geo.min.js"></script>
-<script src="/static/globe.js"></script>
+<script src="{{ asset('globe.js') }}"></script>
 {% endblock %}
 {% block body %}
+{% set T = {
+  "lang": ui_lang(),
+  "confHigh": _("Yuqori ishonch: bir nechta mustaqil manba"), "confMed": _("O'rta ishonch: bitta ishonchli manba"),
+  "confLow": _("Past ishonch: bir tomonning bayonoti yoki bitta kanal"),
+  "high": _("yuqori ishonch"), "med": _("o'rta ishonch"), "low": _("past ishonch"), "lowConf": _("past ishonch"),
+  "coMentioned": _("ta xabarda birga tilga olingan"), "coLegend": _("birga tilga olinish"), "fresh": _("yangi"),
+  "back": _("← Ro'yxat"), "evidence": _("Dalillar"),
+  "logicNote": _("\"Tub mantiq\" — AI tahlili, manbalarni o'zingiz ham tekshiring."),
+  "searching": _("Qidirilmoqda…"), "netError": _("Tarmoq xatosi, qayta urinib ko'ring."), "ties": _("aloqalari →"),
+  "loadingTrade": _("UN Comtrade'dan olinmoqda… (birinchi marta 10–20 soniya)"),
+  "tradeDown": _("Comtrade hozir javob bermadi, birozdan keyin qayta urinib ko'ring."),
+  "tradeNone": _("Bu davlat so'nggi yillar uchun UN Comtrade'ga ma'lumot bermagan."),
+  "exports": _("eksport"), "imports": _("import"), "total": _("jami"), "width": _("Chiziq qalinligi — savdo hajmi."),
+  "bn": _("mlrd $"), "mn": _("mln $"), "k": _("ming $"),
+  "kinds": {"conflict": "⚔️ " ~ _("Urush"), "trade": "🚢 " ~ _("Savdo"), "diplomacy": "🤝 " ~ _("Muzokara"),
+            "cooperation": "🏗️ " ~ _("Hamkorlik"), "aid": "📦 " ~ _("Yordam"), "pressure": "✋ " ~ _("Bosim"),
+            "rivalry": "♟️ " ~ _("Raqobat"), "dependence": "⛓️ " ~ _("Qaramlik"), "news": "📰 " ~ _("Yangiliklarda birga")},
+  "srcs": {"ai": _("AI tahlili"), "news": _("yangiliklar"), "trade": _("savdo statistikasi")},
+} %}
 <div class="mapwrap">
-  <div id="map" aria-label="Davlatlar orasidagi bog'liqliklar xaritasi"></div>
-  <div id="globebox" hidden><canvas class="globe" id="globe" aria-label="Davlatlar orasidagi bog'liqliklar globusi"></canvas></div>
+  <div id="map" aria-label="{{ _("Bog'liqliklar xaritasi") }}"></div>
+  <div id="globebox" hidden><canvas class="globe" id="globe" aria-label="{{ _("Bog'liqliklar xaritasi") }}"></canvas></div>
 
   <aside class="mappanel" id="panel">
     <div class="pane-head">
-      <b>Bog'liqliklar xaritasi</b>
-      <button class="ghost small" id="collapse" title="Yig'ish">–</button>
+      <b>{{ _("Bog'liqliklar xaritasi") }}</b>
+      <button class="ghost small" id="collapse" title="{{ _("Yig'ish") }}">–</button>
     </div>
     <div class="pane-body">
       {% if error %}<p class="warn">{{ error }}</p>{% endif %}
 
-      <div class="modes" role="group" aria-label="Ko'rinish">
-        <button type="button" data-mode="globe">🌐 Globus</button><button type="button" data-mode="country">🏳️ Davlat</button><button type="button" data-mode="trade">🚢 Savdo</button><button type="button" data-mode="flat">🗺 Tekis xarita</button>
+      <div class="modes" role="group" aria-label="{{ _("Ko'rinish") }}">
+        <button type="button" data-mode="globe">🌐 {{ _("Globus") }}</button><button type="button" data-mode="country">🏳️ {{ _("Davlat") }}</button><button type="button" data-mode="trade">🚢 {{ _("Savdo") }}</button><button type="button" data-mode="flat">🗺 {{ _("Tekis xarita") }}</button>
       </div>
       <div id="relbox" hidden>
-        <select id="reliso" title="Davlat"><option value="">— Davlatni tanlang —</option>{% for iso, n in names.items()|sort(attribute=1) %}<option value="{{ iso }}">{{ n }}</option>{% endfor %}</select>
-        <p class="plain" id="relnote">👆 Globusdagi istalgan davlatni bosing yoki ro'yxatdan tanlang — uning boshqa davlatlar bilan barcha aloqalari chiziladi.</p>
+        <select id="reliso" title="{{ _("Davlat") }}"><option value="">{{ _("— davlatni tanlang —") }}</option>{% for iso, n in names.items()|sort(attribute=1) %}<option value="{{ iso }}">{{ n }}</option>{% endfor %}</select>
+        <p class="plain" id="relnote">👆 {{ _("Globusdagi istalgan davlatni bosing yoki ro'yxatdan tanlang — uning boshqa davlatlar bilan barcha aloqalari chiziladi.") }}</p>
         <ol class="linklist" id="rellist"></ol>
-        <p class="muted small">Manbalar: AI xaritalari (30 kun), ikkala davlat birga yozilgan yangiliklar (7 kun) va UN Comtrade savdo statistikasi.</p>
+        <p class="muted small">{{ _("Manbalar: AI xaritalari (30 kun), ikkala davlat birga yozilgan yangiliklar (7 kun) va UN Comtrade savdo statistikasi.") }}</p>
       </div>
       <div id="tradebox" hidden>
         <div class="row">
-          <select id="tradeiso" title="Davlat">{% for iso, n in names.items()|sort(attribute=1) if iso in payload_isos %}<option value="{{ iso }}">{{ n }}</option>{% endfor %}</select>
-          <div class="modes" role="group" aria-label="Oqim"><button type="button" data-flow="exports" class="on">Eksport</button><button type="button" data-flow="imports">Import</button></div>
+          <select id="tradeiso" title="{{ _("Davlat") }}">{% for iso, n in names.items()|sort(attribute=1) if iso in payload_isos %}<option value="{{ iso }}">{{ n }}</option>{% endfor %}</select>
+          <div class="modes" role="group" aria-label="{{ _("Oqim") }}"><button type="button" data-flow="exports" class="on">{{ _("Eksport") }}</button><button type="button" data-flow="imports">{{ _("Import") }}</button></div>
         </div>
-        <p class="muted small" id="tradenote">Davlatni tanlang: uning tovar savdosi hamkorlar bo'yicha globusda oqim bo'lib chiziladi (UN Comtrade).</p>
+        <p class="muted small" id="tradenote">{{ _("Davlatni tanlang: uning tovar savdosi hamkorlar bo'yicha globusda oqim bo'lib chiziladi (UN Comtrade).") }}</p>
         <ol class="linklist" id="tradelist"></ol>
       </div>
-      <div class="modes" role="group" aria-label="Davlatlar rangi" id="layers">
-        <button type="button" data-layer="" class="on">Aloqalar</button><button type="button" data-layer="risk">Xavf indeksi</button><button type="button" data-layer="sanctions">Sanksiyalar</button>
+      <div class="modes" role="group" aria-label="{{ _("Davlatlar rangi") }}" id="layers">
+        <button type="button" data-layer="" class="on">{{ _("Aloqalar") }}</button><button type="button" data-layer="risk">{{ _("Xavf indeksi") }}</button><button type="button" data-layer="sanctions">{{ _("Sanksiyalar") }}</button>
       </div>
       <div id="detail" class="detail" hidden></div>
 
@@ -48,26 +67,25 @@
         {% if current %}
           {% if timeline|length > 1 %}
           {% set pos = (timeline|map(attribute='id')|list).index(current.id) %}
-          <div class="timemachine" aria-label="Vaqt mashinasi">
+          <div class="timemachine" aria-label="{{ _("Vaqt mashinasi") }}">
             <div class="tmrow">
-              {% if pos > 0 %}<a class="ghost small" href="/map?id={{ timeline[pos - 1].id }}" title="Oldingi xarita">◀</a>{% endif %}
-              <input type="range" id="tm" min="0" max="{{ timeline|length - 1 }}" value="{{ pos }}" aria-label="Xarita sanasi">
-              {% if pos < timeline|length - 1 %}<a class="ghost small" href="/map?id={{ timeline[pos + 1].id }}" title="Keyingi xarita">▶</a>{% endif %}
+              {% if pos > 0 %}<a class="ghost small" href="/map?id={{ timeline[pos - 1].id }}" title="{{ _("Oldingi xarita") }}">◀</a>{% endif %}
+              <input type="range" id="tm" min="0" max="{{ timeline|length - 1 }}" value="{{ pos }}" aria-label="{{ _("Xarita sanasi") }}">
+              {% if pos < timeline|length - 1 %}<a class="ghost small" href="/map?id={{ timeline[pos + 1].id }}" title="{{ _("Keyingi xarita") }}">▶</a>{% endif %}
             </div>
-            <p class="small"><b id="tmdate">{{ current.created[:10] }}</b> · {{ pos + 1 }}/{{ timeline|length }} xarita{% if current.auto %} · avtomatik{% endif %}
-              {% if pos < timeline|length - 1 %} · <a href="/map">eng yangisi →</a>{% endif %}</p>
-            {% if diff %}<p class="small">Oldingi xaritadan ({{ diff.since[:10] }}) beri: <b>{{ diff.new|length }}</b> ta yangi aloqa{% if diff.gone %}, <b>{{ diff.gone|length }}</b> tasi yo'qoldi{% endif %}.</p>
-              {% if diff.gone %}<details class="small"><summary>Yo'qolgan aloqalar</summary><ul class="plain">{% for g in diff.gone %}<li>{{ names.get(g.from, g.from) }} → {{ names.get(g.to, g.to) }}: {{ g.title }}</li>{% endfor %}</ul></details>{% endif %}
+            <p class="small"><b id="tmdate">{{ current.created[:10] }}</b> · {{ pos + 1 }}/{{ timeline|length }} {{ _("xarita") }}{% if current.auto %} · {{ _("avtomatik") }}{% endif %}
+              {% if pos < timeline|length - 1 %} · <a href="/map">{{ _("eng yangisi →") }}</a>{% endif %}</p>
+            {% if diff %}<p class="small">{{ _("Oldingi xaritadan beri") }} ({{ diff.since[:10] }}): <b>{{ diff.new|length }}</b> {{ _("ta yangi aloqa") }}{% if diff.gone %}, <b>{{ diff.gone|length }}</b> {{ _("tasi yo'qoldi") }}{% endif %}.</p>
+              {% if diff.gone %}<details class="small"><summary>{{ _("Yo'qolgan aloqalar") }}</summary><ul class="plain">{% for g in diff.gone %}<li>{{ names.get(g.from, g.from) }} → {{ names.get(g.to, g.to) }}: {{ g.title }}</li>{% endfor %}</ul></details>{% endif %}
             {% endif %}
           </div>
           <script>const TIMELINE = {{ timeline|map(attribute='id')|list|tojson }}, TDATES = {{ timeline|map(attribute='created')|list|tojson }};</script>
           {% endif %}
-          <p class="muted small">{{ current.created[:10] }} holati{% if is_admin(request) %} · {{ current.hours }} soat · {{ current.model }}{% endif %}{% if current.focus %} · {{ current.focus }}{% endif %}</p>
+          <p class="muted small">{{ _("Holat:") }} {{ current.created[:10] }}{% if is_admin(request) %} · {{ current.hours }} soat · {{ current.model }}{% endif %}{% if current.focus %} · {{ current.focus }}{% endif %}</p>
           {% if current.data.summary %}<p class="summary">{{ current.data.summary }}</p>{% endif %}
           <ol class="linklist" id="linklist"></ol>
         {% else %}
-          <p>Bugungi xarita hali tayyorlanmoqda — u har kuni avtomatik chiziladi. Hozircha yangiliklarda birga tilga olingan
-            davlatlar kulrang chiziq bilan ko'rsatilgan. "🏳️ Davlat" tugmasi bilan istalgan davlatning aloqalarini ko'ring.</p>
+          <p>{{ _("Bugungi xarita hali tayyorlanmoqda — u har kuni avtomatik chiziladi. Hozircha yangiliklarda birga tilga olingan davlatlar kulrang chiziq bilan ko'rsatilgan. \"🏳️ Davlat\" tugmasi bilan istalgan davlatning aloqalarini ko'ring.") }}</p>
         {% endif %}
       </div>
 
@@ -86,9 +104,9 @@
       {% endif %}
 
       <div class="toggles small">
-        <label><input type="checkbox" id="showBubbles" checked> Bulutchalar</label>
-        <label title="O'chirilsa urush va savdo belgilari o'rniga faqat chiziqlar qoladi"><input type="checkbox" id="showSigns" checked> Ramziy belgilar</label>
-        <label><input type="checkbox" id="showCo" {{ '' if current else 'checked' }}> Birga tilga olinish ({{ hours }} soat)</label>
+        <label><input type="checkbox" id="showBubbles" checked> {{ _("Bulutchalar") }}</label>
+        <label title="{{ _("O'chirilsa globusda faqat raqamlar va chiziqlar qoladi") }}"><input type="checkbox" id="showSigns" checked> {{ _("Yorliqlar") }}</label>
+        <label><input type="checkbox" id="showCo" {{ '' if current else 'checked' }}> {{ _("Birga tilga olinish") }} ({{ hours }} h)</label>
       </div>
       <div class="legend small" id="legend"></div>
 
@@ -108,8 +126,8 @@
 const DATA = {{ payload }};
 const COLORS = {cooperation:"#16a34a", trade:"#0ea5e9", aid:"#14b8a6", diplomacy:"#6366f1",
                 pressure:"#f59e0b", conflict:"#dc2626", dependence:"#a855f7", rivalry:"#e11d48", news:"#94a3b8"};
-const CONF = {high:"Yuqori ishonch: bir nechta mustaqil manba", medium:"O'rta ishonch: bitta ishonchli manba",
-              low:"Past ishonch: bir tomonning bayonoti yoki bitta kanal"};
+const T = {{ T|tojson }};
+const CONF = {high: T.confHigh, medium: T.confMed, low: T.confLow};
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const dark = document.documentElement.dataset.theme !== "light";
 
@@ -199,7 +217,7 @@ DATA.co.forEach(c => {
   if (!a || !b) return;
   const ex = c.examples.map(e => `<li><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a> <span class="muted">— ${esc(e.publisher)}</span></li>`).join("");
   L.polyline(arc(a, b, 0.12), {color: "#94a3b8", weight: 1 + Math.min(c.count, 8) * 0.5, opacity: .7, dashArray: "3 6"})
-    .bindPopup(`<b>${esc(DATA.names[c.from])} — ${esc(DATA.names[c.to])}</b><br><span class="muted">${c.count} ta xabarda birga tilga olingan${c.category ? " · " + esc(DATA.cats[c.category] || c.category) : ""}</span><ul class="ex">${ex}</ul>`, {maxWidth: 320})
+    .bindPopup(`<b>${esc(DATA.names[c.from])} — ${esc(DATA.names[c.to])}</b><br><span class="muted">${c.count} ${T.coMentioned}${c.category ? " · " + esc(DATA.cats[c.category] || c.category) : ""}</span><ul class="ex">${ex}</ul>`, {maxWidth: 320})
     .addTo(coLayer);
   involved.add(c.from); involved.add(c.to);
 });
@@ -258,7 +276,7 @@ declutter();
 const list = document.getElementById("linklist");
 if (list) DATA.links.forEach((l, i) => {
   const li = document.createElement("li");
-  const fresh = (DATA.fresh || []).includes(i) ? ' <span class="chip c">yangi</span>' : "";
+  const fresh = (DATA.fresh || []).includes(i) ? ' <span class="chip c">' + T.fresh + '</span>' : "";
   li.innerHTML = `<span class="dot" style="background:${COLORS[l.type]}"></span><b>${esc(DATA.names[l.from])} → ${esc(DATA.names[l.to])}</b>${fresh}<br><span>${esc(l.title)}</span>`;
   li.onclick = () => show(i);
   list.appendChild(li);
@@ -268,15 +286,15 @@ function show(i, instant = false) {
   const l = DATA.links[i], d = document.getElementById("detail");
   const ev = l.evidence.map(e => `<li><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.title)}</a> <span class="muted">— ${esc(e.publisher)}</span></li>`).join("");
   d.innerHTML = `
-    <button class="ghost small back" onclick="hideDetail()">← Ro'yxat</button>
+    <button class="ghost small back" onclick="hideDetail()">${T.back}</button>
     <div class="dhead"><span class="badge" style="background:${COLORS[l.type]}">${esc(DATA.types[l.type])}</span>
-      <span class="muted small" title="${esc(CONF[l.confidence])}">● ${l.confidence === "high" ? "yuqori" : l.confidence === "low" ? "past" : "o'rta"} ishonch</span></div>
+      <span class="muted small" title="${esc(CONF[l.confidence])}">● ${l.confidence === "high" ? T.high : l.confidence === "low" ? T.low : T.med}</span></div>
     <h3>${esc(DATA.names[l.from])} → ${esc(DATA.names[l.to])}</h3>
     <p class="dtitle">${esc(l.title)}</p>
     <div class="essence">💡 ${esc(l.bubble)}</div>
     <h4>Tub mantiq</h4><p>${esc(l.logic)}</p>
-    <h4>Dalillar</h4><ol class="cites">${ev}</ol>
-    <p class="muted small">${esc(CONF[l.confidence])}. "Tub mantiq" — AI tahlili, manbalarni o'zingiz ham tekshiring.</p>`;
+    <h4>${T.evidence}</h4><ol class="cites">${ev}</ol>
+    <p class="muted small">${esc(CONF[l.confidence])}. ${T.logicNote}</p>`;
   d.hidden = false;
   document.getElementById("overview").hidden = true;
   document.getElementById("panel").classList.remove("collapsed");
@@ -297,7 +315,7 @@ function hideDetail() {
 
 document.getElementById("legend").innerHTML = Object.entries(DATA.types)
   .map(([k, v]) => `<span><i style="background:${COLORS[k]}"></i>${esc(v)}</span>`).join("") +
-  `<span><i class="dash"></i>past ishonch</span><span><i class="co"></i>birga tilga olinish</span>`;
+  `<span><i class="dash"></i>${T.lowConf}</span><span><i class="co"></i>${T.coLegend}</span>`;
 const fromHash = parseInt(location.hash.slice(1), 10);
 if (fromHash >= 1 && fromHash <= DATA.links.length) setTimeout(() => show(fromHash - 1, true), 100);
 // ---- the globe: the default view; the flat Leaflet map stays underneath for the "Tekis" mode
@@ -342,17 +360,16 @@ function pickCountry(iso) {
   document.getElementById("reliso").value = iso;
   if (mode !== "country") setMode("country"); else loadRel();
 }
-const KIDW = {conflict:"⚔️ Urush", trade:"🚢 Savdo", diplomacy:"🤝 Muzokara", cooperation:"🏗️ Hamkorlik", aid:"📦 Yordam",
-              pressure:"✋ Bosim", rivalry:"♟️ Raqobat", dependence:"⛓️ Qaramlik", news:"📰 Yangiliklarda birga"};
-const SRCW = {ai: "AI tahlili", news: "yangiliklar", trade: "savdo statistikasi"};
+const KIDW = T.kinds;
+const SRCW = T.srcs;
 async function loadRel() {
   const iso = document.getElementById("reliso").value, note = document.getElementById("relnote"), list = document.getElementById("rellist");
   if (!iso) { REL = []; if (G) { G.setLinks([]); G.clearFocus(); } list.innerHTML = ""; return; }
   history.replaceState(null, "", "/map?c=" + iso);
   if (!relCache[iso]) {
-    note.textContent = "Qidirilmoqda…"; list.innerHTML = "";
+    note.textContent = T.searching; list.innerHTML = "";
     try { relCache[iso] = await (await fetch(new URL("/api/relations/" + iso, location.origin))).json(); }
-    catch (e) { note.textContent = "Tarmoq xatosi, qayta urinib ko'ring."; return; }
+    catch (e) { note.textContent = T.netError; return; }
   }
   if (document.getElementById("reliso").value !== iso || mode !== "country") return;
   const r = relCache[iso];
@@ -364,7 +381,7 @@ async function loadRel() {
     return `<li data-i="${i}"><span class="dot" style="background:${COLORS[l.type] || "#d4af37"}"></span>`
       + `<b>${esc(KIDW[l.type] || l.type)} · ${esc(DATA.names[other] || other)}</b><br><span class="small">${esc(l.bubble || l.title)}</span>`
       + ` <span class="muted small">· ${esc(SRCW[l.src] || "")}${l.date ? ", " + esc(l.date) : ""}</span>`
-      + ` <a class="small" href="/country/${esc(other)}">${esc(DATA.names[other] || other)} aloqalari →</a></li>`;
+      + ` <a class="small" href="/country/${esc(other)}">${esc(DATA.names[other] || other)} ${T.ties}</a></li>`;
   }).join("");
   list.querySelectorAll("li").forEach(li => li.onclick = e => { if (e.target.tagName !== "A") { G.focusLink(+li.dataset.i); markRel(+li.dataset.i); } });
 }
@@ -375,22 +392,23 @@ document.getElementById("reliso").onchange = loadRel;
 // trade flows: a country's goods exports or imports by partner, as arcs whose width follows the value
 const tradeCache = {};
 let flow = "exports";
-const usd = v => v >= 1e9 ? (v / 1e9).toFixed(1) + " mlrd $" : v >= 1e6 ? Math.round(v / 1e6) + " mln $" : Math.round(v / 1e3) + " ming $";
+const usd = v => T.lang === "en" ? (v >= 1e9 ? "$" + (v / 1e9).toFixed(1) + "bn" : v >= 1e6 ? "$" + Math.round(v / 1e6) + "m" : "$" + Math.round(v / 1e3) + "k")
+  : v >= 1e9 ? (v / 1e9).toFixed(1) + " " + T.bn : v >= 1e6 ? Math.round(v / 1e6) + " " + T.mn : Math.round(v / 1e3) + " " + T.k;
 async function loadTrade() {
   const sel = document.getElementById("tradeiso"), iso = sel.value, note = document.getElementById("tradenote"), list = document.getElementById("tradelist");
   history.replaceState(null, "", "/map?trade=" + iso);
   if (!tradeCache[iso]) {
-    note.textContent = "UN Comtrade'dan olinmoqda… (birinchi marta 10–20 soniya)";
+    note.textContent = T.loadingTrade;
     list.innerHTML = "";
     try {
       const r = await fetch(new URL("/api/trade/" + iso, location.origin));
       tradeCache[iso] = await r.json();
-    } catch (e) { tradeCache[iso] = {year: null, error: "tarmoq xatosi"}; }
+    } catch (e) { tradeCache[iso] = {year: null, error: T.netError}; }
   }
   if (sel.value !== iso || mode !== "trade") return;
   const t = tradeCache[iso], side = t[flow];
   if (!t.year || !side) {
-    note.textContent = t.error ? "Comtrade hozir javob bermadi, birozdan keyin qayta urinib ko'ring." : "Bu davlat so'nggi yillar uchun UN Comtrade'ga ma'lumot bermagan.";
+    note.textContent = t.error ? T.tradeDown : T.tradeNone;
     G.setLinks([]); list.innerHTML = ""; return;
   }
   const top = side.partners.slice(0, 15), max = top.length ? top[0][1] : 1;
@@ -399,7 +417,7 @@ async function loadTrade() {
     confidence: "high", color, width: 1.2 + 6 * Math.sqrt(v / max), sign: n < 5, title: usd(v), value: v}));
   G.setLinks(links); G.focusCountry(iso);
   const share = v => side.world ? ` · ${Math.round(100 * v / side.world)}%` : "";
-  note.textContent = `${t.year}-yil, ${flow === "exports" ? "eksport" : "import"}: jami ${side.world ? usd(side.world) : "—"}. Chiziq qalinligi — savdo hajmi.`;
+  note.textContent = `${t.year}, ${flow === "exports" ? T.exports : T.imports}: ${T.total} ${side.world ? usd(side.world) : "—"}. ${T.width}`;
   list.innerHTML = top.map(([p, v]) => `<li><span class="dot" style="background:${color}"></span><b>${esc(DATA.names[p] || p)}</b> — ${usd(v)}${share(v)}</li>`).join("");
 }
 document.getElementById("tradeiso").onchange = loadTrade;

@@ -11,7 +11,7 @@ from contextvars import ContextVar
 
 from markupsafe import Markup
 
-LANGS = {"uz": "O'zbekcha", "ru": "Русский"}
+LANGS = {"uz": "O'zbekcha", "ru": "Русский", "en": "English"}
 COOKIE = "ws_lang"
 _lang: ContextVar[str] = ContextVar("lang", default="uz")
 
@@ -28,27 +28,42 @@ def lang() -> str:
 
 def _(text: str) -> Markup:
     """Only the site's own fixed strings pass through here, so they are marked safe as they are."""
-    return Markup(RU.get(text, text) if _lang.get() == "ru" else text)
+    table = TABLES.get(_lang.get())
+    return Markup(table.get(text, text) if table else text)
 
 
 def pick(line: dict | None, key: str) -> str:
     """An AI-written field in the page's language; '' when that language has none."""
     if not line:
         return ""
-    if _lang.get() == "ru":
-        return line.get(f"{key}_ru", "") or ""
+    lang = _lang.get()
+    if lang != "uz":
+        return line.get(f"{key}_{lang}", "") or ""
     return line.get(key, "") or ""
 
 
+AGO = {
+    "uz": ("hozir", "{} daq oldin", "{} soat oldin", "{} kun oldin"),
+    "ru": ("только что", "{} мин назад", "{} ч назад", "{} дн назад"),
+    "en": ("just now", "{} min ago", "{} h ago", "{} d ago"),
+}
+
+
 def ago(minutes: int) -> str:
-    ru = _lang.get() == "ru"
+    now, m, h, d = AGO.get(_lang.get(), AGO["uz"])
     if minutes < 1:
-        return "только что" if ru else "hozir"
+        return now
     if minutes < 60:
-        return f"{minutes} мин назад" if ru else f"{minutes} daq oldin"
+        return m.format(minutes)
     if minutes < 1440:
-        return f"{minutes // 60} ч назад" if ru else f"{minutes // 60} soat oldin"
-    return f"{minutes // 1440} дн назад" if ru else f"{minutes // 1440} kun oldin"
+        return h.format(minutes // 60)
+    return d.format(minutes // 1440)
+
+
+# Pages whose text is still Uzbek in a language: a note says so at the top.
+_DEEP = ("/pair", "/risk", "/framing", "/predictions", "/brief", "/watch", "/account", "/admin", "/sources",
+         "/screening", "/business", "/verify")  # fmt: skip
+UNTRANSLATED = {"ru": (*_DEEP, "/debt", "/sanctions", "/country", "/map"), "en": _DEEP}
 
 
 RU = {
@@ -189,3 +204,8 @@ RU_NAMES = {
     "LBY": "Ливия", "DZA": "Алжир", "MAR": "Марокко", "TUN": "Тунис", "SOM": "Сомали", "COD": "ДР Конго",
     "MLI": "Мали", "NER": "Нигер", "TCD": "Чад", "CAF": "ЦАР", "CMR": "Камерун", "AGO": "Ангола",
 }  # fmt: skip
+
+
+from i18n_en import EN  # noqa: E402  (the English table is long enough for a file of its own)
+
+TABLES = {"ru": RU, "en": EN}

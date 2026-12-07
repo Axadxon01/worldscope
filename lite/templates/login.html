@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Kirish · WorldScope Lite{% endblock %}
+{% block title %}{{ _("Kirish") }} · WorldScope{% endblock %}
 {% block body %}
 <section class="login card">
   <h1>{{ _("Kirish") if mode == "accounts" else "Birinchi sozlash" }}</h1>
@@ -19,6 +19,6 @@
     <button>{{ _("Kirish") if mode == "accounts" else "Akkaunt yaratish" }}</button>
   </form>
   {% if mode == "accounts" %}<p>{{ _("Akkauntingiz yo'qmi?") }} <a class="btnlink ghostlink" href="/register?next={{ next|urlencode }}">{{ _("Ro'yxatdan o'tish — bepul, 20 soniya") }}</a></p>
-  <p class="muted small">Parolni unutdingizmi? Telegram bog'langan bo'lsa, botga /parol deb yozing; aks holda administratorga murojaat qiling.</p>{% endif %}
+  <p class="muted small">{{ _("Parolni unutdingizmi? Telegram bog'langan bo'lsa, botga /parol deb yozing; aks holda administratorga murojaat qiling.") }}</p>{% endif %}
 </section>
 {% endblock %}
