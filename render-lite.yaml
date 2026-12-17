@@ -13,6 +13,12 @@ services:
     healthCheckPath: /healthz
     autoDeploy: true
     envVars:
+      # The free Render database (worldscope-db-ytvn) expires on 2026-12-20. Its data moves to Neon
+      # (free, does not expire): put Neon's address in NEW_DATABASE_URL and leave DATABASE_URL as it is.
+      # The first start copies every table across once (lite/db.py: start_migration); after that the
+      # old database is never touched again. See "Ma'lumotlar bazasini ko'chirish" in lite/README.md.
+      - key: NEW_DATABASE_URL
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: worldscope-db-ytvn

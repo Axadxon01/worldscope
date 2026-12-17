@@ -135,6 +135,23 @@ Keyin http://localhost:8000 ni oching. Birinchi yig'ish 1-2 daqiqa oladi.
 
 Doimiy saqlash uchun `DATABASE_URL` qo'shing: Render Postgres (bepul tarifi 30 kunda o'chadi) yoki
 Neon (bepul, muddatsiz). Ikkalasida ham "connection string"ni nusxalab, Environment'ga qo'ying.
+Neon'da **Connection pooling'ni o'chirib** nusxalang; "-pooler" li manzil berilsa ham dastur o'zi
+to'g'ridan-to'g'ri manzilga o'giradi.
+
+### Ma'lumotlar bazasini ko'chirish (masalan, muddati tugayotgan bepul Render bazasidan Neon'ga)
+
+1. Neon'da yangi project oching (WorldScope uchun region: AWS Europe Central 1, Frankfurt) va ulanish
+   satrini nusxalang.
+2. Render → `worldscope-lite` → Environment → `NEW_DATABASE_URL` = Neon satri. `DATABASE_URL`ga tegmang.
+3. Saqlang. Servis qayta ishga tushadi va birinchi marta eski bazadagi hamma jadvalni (akkauntlar,
+   kuzatuvlar, tahlillar, yangiliklar, sanksiya ro'yxatlari) Neon'ga bitta tranzaksiyada nusxalaydi.
+   Shu vaqtda sahifalar "ko'chirilmoqda" (503) deb javob beradi, `/healthz` esa ishlab turadi.
+4. Boshqaruv sahifasidagi "Ma'lumotlar bazasi" qatorida "… eski bazadan ko'chirildi (N yozuv)" chiqadi.
+   Keyingi ishga tushishlarda eski bazaga umuman ulanilmaydi, uning muddati tugashi endi ta'sir qilmaydi.
+
+Yangi bazada allaqachon akkaunt yoki yangilik bo'lsa, nusxalash ataylab o'tkazib yuboriladi. Eski baza
+bu paytda o'chib bo'lgan bo'lsa, zaxira faylni Boshqaruv → "Zaxirani yuklash" orqali tiklang
+(`/admin/export` bilan olingan yoki Telegram'ga har hafta keladigan fayl).
 
 Xavfsizlik: faqat `http(s)` havolalar saqlanadi; o'zgartiruvchi so'rovlar (POST) faqat shu saytning
 o'z sahifalaridan qabul qilinadi; Content-Security-Policy va boshqa himoya sarlavhalari yoqilgan.

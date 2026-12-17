@@ -3,12 +3,18 @@
 The app writes SQL once, in the dialect both understand (qmark parameters, ON CONFLICT, RETURNING);
 this module adapts it for Postgres. On Postgres the tables live in their own schema ("lite" by
 default), so the database can be shared with other apps without touching their tables.
+
+Moving to another PostgreSQL (for example off a free database that expires): put the new address in
+NEW_DATABASE_URL and leave DATABASE_URL as it is. The app then runs on the new database, and its
+first start there copies every table across from the old one (start_migration). MIGRATE_FROM_URL
+names the old database explicitly instead; MIGRATE_FROM_SCHEMA its schema, when that differs.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -17,10 +23,19 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+log = logging.getLogger("worldscope.db")
+
+_PG = ("postgres://", "postgresql://")
 PG_SCHEMA = re.sub(r"\W", "", os.environ.get("WS_DB_SCHEMA", "lite")) or "lite"
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+NEW_DATABASE_URL = os.environ.get("NEW_DATABASE_URL", "").strip()
+MIGRATE_FROM_URL = os.environ.get("MIGRATE_FROM_URL", "").strip()
+if NEW_DATABASE_URL.startswith(_PG):
+    MIGRATE_FROM_URL = MIGRATE_FROM_URL or DATABASE_URL
+    DATABASE_URL = NEW_DATABASE_URL
+MIGRATE_FROM_SCHEMA = re.sub(r"\W", "", os.environ.get("MIGRATE_FROM_SCHEMA", "")) or PG_SCHEMA
 DB_PATH = Path(os.environ.get("WS_DB_PATH", Path(__file__).parent / "data" / "worldscope.db"))
-IS_PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+IS_PG = DATABASE_URL.startswith(_PG)
 _lock = threading.Lock()
 
 SCHEMA = """
@@ -305,6 +320,16 @@ def _pg_sql(sql: str) -> str:
     return re.sub(r"\bLIKE\b", "ILIKE", sql.replace("%", "%%").replace("?", "%s"))
 
 
+def direct_url(url: str) -> str:
+    """Neon's pooled address (ep-…-pooler.…) goes through PgBouncer, which refuses the search_path
+    start-up option this app relies on; the same database without "-pooler" accepts it."""
+    return re.sub(r"(@[^/@:]+?)-pooler\.", r"\1.", url, count=1)
+
+
+def _host(url: str) -> str:
+    return re.sub(r"^.*@", "", url).split("/")[0].split(":")[0].split("?")[0]
+
+
 class _PgConn:
     """Just enough of the sqlite3 connection API for this app, on top of psycopg."""
 
@@ -342,7 +367,7 @@ def connect():
         from psycopg.rows import dict_row
 
         conn = psycopg.connect(
-            DATABASE_URL,
+            direct_url(DATABASE_URL),
             row_factory=dict_row,
             connect_timeout=15,
             options=f"-c search_path={PG_SCHEMA}",
@@ -389,9 +414,127 @@ def close() -> None:
         _conn = None
 
 
+# ------------------------------------------------------------------ moving to a new database
+
+_ready = threading.Event()  # cleared while start_migration's copy runs
+_ready.set()
+migration: dict = {}  # what this process's copy did: {"rows": {...}} | {"skipped": ...} | {"error": ...}
+
+
+def migrating() -> bool:
+    return not _ready.is_set()
+
+
+def wait_ready(timeout: float | None = None) -> bool:
+    return _ready.wait(timeout)
+
+
+def start_migration() -> bool:
+    """On the first start on a new database, copy every table from the old one, in the background so
+    the service answers its health check at once. Every other query waits until the copy has ended."""
+    if not (IS_PG and MIGRATE_FROM_URL.startswith(_PG)):
+        return False
+    if direct_url(MIGRATE_FROM_URL) == direct_url(DATABASE_URL) and MIGRATE_FROM_SCHEMA == PG_SCHEMA:
+        return False
+    migration.clear()
+    _ready.clear()
+    threading.Thread(target=_migrate_guarded, name="db-migrate", daemon=True).start()
+    return True
+
+
+def _migrate_guarded() -> None:
+    try:
+        migration.update(migrate())
+        log.info("database move: %s", migration)
+    except Exception as e:
+        # The new database stays as init() left it, so the next start tries again; until then the app
+        # works on the new (empty) database rather than not at all.
+        log.exception("copying the old database failed")
+        migration.update({"error": f"{type(e).__name__}: {str(e)[:300]}"})
+    finally:
+        _ready.set()
+
+
+def _columns(conn, schema: str, table: str) -> list[str]:
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
+            (schema, table),
+        ).fetchall()
+    ]
+
+
+def migrate() -> dict:
+    """Copy all Lite tables from MIGRATE_FROM_URL into this database, once, in one transaction.
+
+    Runs only while this database holds nothing a person made (no accounts, articles or analyses);
+    a 'migrated_from' row in meta marks it done, so later starts never touch the old database again.
+    Ids are kept (rows point at each other by id) and each id sequence continues after the copy."""
+    import psycopg
+
+    started = time.monotonic()
+    with psycopg.connect(direct_url(DATABASE_URL), connect_timeout=30, options=f"-c search_path={PG_SCHEMA}") as dst:
+        if dst.execute("SELECT 1 FROM meta WHERE key = 'migrated_from'").fetchone():
+            return {"skipped": "allaqachon ko'chirilgan"}
+        has_data = dst.execute(
+            "SELECT EXISTS (SELECT 1 FROM users) OR EXISTS (SELECT 1 FROM articles) OR EXISTS (SELECT 1 FROM pairs)"
+        ).fetchone()[0]
+        if has_data:
+            return {"skipped": "yangi bazada allaqachon ma'lumot bor"}
+        copied: dict[str, int] = {}
+        with psycopg.connect(
+            direct_url(MIGRATE_FROM_URL), connect_timeout=30, options=f"-c search_path={MIGRATE_FROM_SCHEMA}"
+        ) as src:
+            src.read_only = True  # one consistent snapshot of every table
+            src.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
+            present = {
+                r[0]
+                for r in src.execute(
+                    "SELECT table_name FROM information_schema.tables WHERE table_schema = %s", (MIGRATE_FROM_SCHEMA,)
+                ).fetchall()
+            }
+            for table in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA):  # parents before children
+                if table not in present:
+                    continue
+                wanted = set(_columns(dst, PG_SCHEMA, table))
+                cols = [c for c in _columns(src, MIGRATE_FROM_SCHEMA, table) if c in wanted]
+                if not cols:
+                    continue
+                dst.execute(f"DELETE FROM {table}")  # only what init() seeded (sources, meta) can be here
+                names = ", ".join(cols)
+                with (
+                    src.cursor().copy(f"COPY (SELECT {names} FROM {table}) TO STDOUT") as out,
+                    dst.cursor().copy(f"COPY {table} ({names}) FROM STDIN") as into,
+                ):
+                    for chunk in out:
+                        into.write(chunk)
+                copied[table] = dst.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                if "id" in cols:
+                    seq_of = "SELECT pg_get_serial_sequence(%s, 'id')"
+                    seq = dst.execute(seq_of, (f"{PG_SCHEMA}.{table}",)).fetchone()[0]
+                    if seq:
+                        dst.execute(f"SELECT setval(%s, (SELECT COALESCE(MAX(id), 0) + 1 FROM {table}), false)", (seq,))
+        info = {
+            "from": _host(MIGRATE_FROM_URL),
+            "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "rows": copied,
+            "seconds": round(time.monotonic() - started, 1),
+        }
+        dst.execute(
+            "INSERT INTO meta (key, value) VALUES ('migrated_from', %s) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (json.dumps(info),),
+        )
+    return info
+
+
 @contextmanager
 def tx():
     global _conn, _last_used
+    if not _ready.is_set() and threading.current_thread().name != "db-migrate":
+        _ready.wait()  # the copy from the old database is still running: nothing may write before it ends
     with _lock:
         if not _usable(_conn):
             if _conn is not None:
@@ -474,10 +617,18 @@ def one(sql: str, params: tuple | list = ()) -> dict | None:
 
 def describe() -> str:
     """Where the data lives, for the status line (no credentials)."""
-    if IS_PG:
-        host = re.sub(r"^.*@", "", DATABASE_URL).split("/")[0].split(":")[0]
-        return f"PostgreSQL ({host.split('.')[0]}, sxema {PG_SCHEMA})"
-    return "SQLite (vaqtinchalik fayl)"
+    if not IS_PG:
+        return "SQLite (vaqtinchalik fayl)"
+    text = f"PostgreSQL ({_host(DATABASE_URL).split('.')[0]}, sxema {PG_SCHEMA})"
+    if migration.get("error"):
+        return text + f" · eski bazadan ko'chirish xatosi: {migration['error']}"
+    with contextlib.suppress(Exception):
+        row = one("SELECT value FROM meta WHERE key = 'migrated_from'")
+        if row:
+            moved = json.loads(row["value"])
+            total = sum(moved.get("rows", {}).values())
+            text += f" · {moved.get('at', '')[:10]} da eski bazadan ko'chirildi ({total} yozuv)"
+    return text
 
 
 def loads(value: str | None) -> list:

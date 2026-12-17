@@ -228,6 +228,8 @@ LOOP_MIN = int(os.environ.get("WS_LOOP_MIN", "10"))
 async def _loop():
     """Run whatever is due now, then look again every few minutes while the service is awake."""
     await asyncio.sleep(3)
+    while db.migrating():  # nothing is due until the old database has been copied in
+        await asyncio.sleep(2)
     while True:
         try:
             await run_due_jobs()
@@ -267,6 +269,8 @@ async def _first_sanctions_snapshot() -> None:
 @asynccontextmanager
 async def lifespan(_app):
     db.init(json.loads((HERE / "sources_default.json").read_text(encoding="utf-8")))
+    if db.start_migration():  # first start on a new database: the old one is copied in the background
+        log.info("copying the old database into the new one; pages answer 503 until it is done")
     # WS_LOOP=0 (tests) keeps the background loop from racing the test's own refresh.
     task = asyncio.create_task(_loop()) if os.environ.get("WS_LOOP", "1") == "1" else None
     if telegram_bot.enabled():
@@ -352,6 +356,15 @@ def _needs(path: str, method: str) -> str:
 @app.middleware("http")
 async def access_gate(request: Request, call_next):
     path = request.url.path
+    if db.migrating() and not path.startswith(("/healthz", "/static/")):
+        # the old database is being copied into the new one (a minute or two, once): nothing may read or
+        # write before it ends, and the health check must keep answering meanwhile
+        return Response(
+            "WorldScope yangi ma'lumotlar bazasiga ko'chirilmoqda. Bir-ikki daqiqadan keyin sahifani yangilang.",
+            503,
+            headers={"Retry-After": "60"},
+            media_type="text/plain; charset=utf-8",
+        )
     machine = path.startswith(MACHINE_PATHS)
     request.state.user = None
     request.state.mode = "public"  # static files and machines: nobody is known, nobody is admin

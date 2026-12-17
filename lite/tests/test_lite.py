@@ -2392,3 +2392,119 @@ def test_debt_report_explains_big_years():
     assert [y["year"] for y in out["borrowing_years"]] == [2020, 2019]
     assert out["borrowing_years"][0]["evidence"] == [1] and out["borrowing_years"][1]["basis"] == "figures"
     assert {s["n"] for s in out["sources"]} == {1, 2}
+
+
+# ------------------------------------------------------------------ moving to a new database
+
+needs_pg = pytest.mark.skipif(not os.environ.get("TEST_DATABASE_URL"), reason="needs PostgreSQL (TEST_DATABASE_URL)")
+DEFAULT_SOURCES = json.loads((Path(__file__).resolve().parents[1] / "sources_default.json").read_text(encoding="utf-8"))
+
+
+def _fresh_db():
+    for m in MODULES:
+        sys.modules.pop(m, None)
+    return importlib.import_module("db")
+
+
+def _site_with_data(monkeypatch, schema, username):
+    """A database as the running site left it: one account and three articles from a seeded source."""
+    monkeypatch.delenv("NEW_DATABASE_URL", raising=False)
+    monkeypatch.delenv("MIGRATE_FROM_URL", raising=False)
+    monkeypatch.delenv("MIGRATE_FROM_SCHEMA", raising=False)
+    monkeypatch.setenv("DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    monkeypatch.setenv("WS_DB_SCHEMA", schema)
+    db = _fresh_db()
+    db.init(DEFAULT_SOURCES)
+    with db.tx() as c:
+        c.execute("INSERT INTO users (username, pw, role, created) VALUES (?, 'x', 'admin', '2026-11-27')", (username,))
+        src = c.execute("SELECT id FROM sources ORDER BY id DESC LIMIT 1").fetchone()["id"]
+        for i in range(3):
+            c.execute(
+                "INSERT INTO articles (url, title, published, fetched, source_id, kind) VALUES (?,?,?,?,?,?)",
+                (f"https://example.uz/{username}/{i}", f"t{i}", "2026-12-01", "2026-12-01", src, "rss"),
+            )
+        c.execute("INSERT INTO meta (key, value) VALUES ('vapid:private', 'k')")
+    counts = {t: db.one(f"SELECT COUNT(*) AS n FROM {t}")["n"] for t in ("users", "articles", "sources")}
+    db.close()
+    return counts
+
+
+def test_neon_pooled_address_becomes_the_direct_one():
+    import db
+
+    pooled = "postgresql://u:p@ep-cool-sun-12345-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+    assert (
+        db.direct_url(pooled) == "postgresql://u:p@ep-cool-sun-12345.eu-central-1.aws.neon.tech/neondb?sslmode=require"
+    )
+    plain = "postgresql://lite:lite@localhost:5432/lite"
+    assert db.direct_url(plain) == plain
+
+
+@needs_pg
+def test_moving_to_a_new_database_copies_everything_once(monkeypatch):
+    old, new = f"t_{uuid.uuid4().hex[:10]}", f"t_{uuid.uuid4().hex[:10]}"
+    before = _site_with_data(monkeypatch, old, "ali")
+
+    # the move: the new address goes into NEW_DATABASE_URL, the old one stays in DATABASE_URL
+    monkeypatch.setenv("NEW_DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    monkeypatch.setenv("WS_DB_SCHEMA", new)
+    monkeypatch.setenv("MIGRATE_FROM_SCHEMA", old)
+    db = _fresh_db()
+    db.init(DEFAULT_SOURCES)
+    assert db.start_migration()
+    assert db.wait_ready(60)
+    assert "error" not in db.migration, db.migration
+    assert db.migration["rows"]["articles"] == 3 and db.migration["rows"]["users"] == 1
+    # every row came across once (the defaults init() seeded did not double), with its links and ids
+    assert {t: db.one(f"SELECT COUNT(*) AS n FROM {t}")["n"] for t in before} == before
+    assert db.one("SELECT COUNT(*) AS n FROM articles a JOIN sources s ON s.id = a.source_id")["n"] == 3
+    assert db.one("SELECT username FROM users")["username"] == "ali"
+    assert db.one("SELECT value FROM meta WHERE key = 'vapid:private'")["value"] == "k"
+    # new rows continue after the copied ids
+    top = db.one("SELECT MAX(id) AS m FROM articles")["m"]
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO articles (url, title, published, fetched, kind) VALUES (?,?,?,?,?)",
+            ("https://example.uz/new", "n", "2026-12-18", "2026-12-18", "rss"),
+        )
+    assert db.one("SELECT id FROM articles WHERE url = 'https://example.uz/new'")["id"] > top
+    assert "eski bazadan ko'chirildi (" in db.describe()
+    db.close()
+
+    # later starts find the mark and never reach for the old database again (here it no longer exists)
+    monkeypatch.setenv("MIGRATE_FROM_URL", "postgresql://nobody:x@127.0.0.1:1/gone")
+    db = _fresh_db()
+    db.init(DEFAULT_SOURCES)
+    assert db.start_migration()
+    assert db.wait_ready(60)
+    assert db.migration == {"skipped": "allaqachon ko'chirilgan"}
+    db.close()
+
+
+@needs_pg
+def test_a_new_database_that_already_has_data_is_left_alone(monkeypatch):
+    old, new = f"t_{uuid.uuid4().hex[:10]}", f"t_{uuid.uuid4().hex[:10]}"
+    _site_with_data(monkeypatch, old, "ali")
+    _site_with_data(monkeypatch, new, "vali")
+    monkeypatch.setenv("NEW_DATABASE_URL", os.environ["TEST_DATABASE_URL"])
+    monkeypatch.setenv("WS_DB_SCHEMA", new)
+    monkeypatch.setenv("MIGRATE_FROM_SCHEMA", old)
+    db = _fresh_db()
+    db.init(DEFAULT_SOURCES)
+    assert db.start_migration()
+    assert db.wait_ready(60)
+    assert db.migration == {"skipped": "yangi bazada allaqachon ma'lumot bor"}
+    assert [r["username"] for r in db.rows("SELECT username FROM users")] == ["vali"]
+    db.close()
+
+
+def test_pages_wait_while_the_old_database_is_copied(client):
+    c, app_mod = client
+    app_mod.db._ready.clear()
+    try:
+        r = c.get("/")
+        assert r.status_code == 503 and "ko'chirilmoqda" in r.text and r.headers["retry-after"] == "60"
+        assert c.get("/healthz").status_code == 200  # the deploy's health check keeps passing
+    finally:
+        app_mod.db._ready.set()
+    assert c.get("/").status_code == 200
